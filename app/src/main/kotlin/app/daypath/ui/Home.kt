@@ -41,6 +41,11 @@ fun HomeScreen(v: View) {
             JobsBlock(v)
             Gap(8.dp)
         }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            val open = v.s.todos.count { !it.done }
+            Outlined(if (open == 0) "To do" else "To do · $open", { v.nav.go(Route.Todos) }, Modifier.weight(1f), icon = Icons.check, height = 44.dp)
+            Outlined("Tracker", { v.nav.go(Route.Tracker) }, Modifier.weight(1f), icon = Icons.location, height = 44.dp)
+        }
         AskBar("Ask or tell Daypath...") { text ->
             v.nav.go(Route.Thread(Area.MAIN))
             v.act.ask(Area.MAIN, text)

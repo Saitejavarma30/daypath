@@ -10,6 +10,12 @@ did last time, and answers anything else you ask.
 | Train | The next gym session, built on machines and aimed at raising VO2 max, with photos of each movement |
 | Jobs | US contract openings posted in the last 3 days, micro1 first, with applied and interview marks |
 | Chat | A main chat for any question, and a thread each for Read, Train and Jobs |
+| To do | Named lists of things to do, filled by typing, tapping or speaking |
+| Tracker | Where you put things ("keys are in the top drawer") and day-to-day logs such as water or weight |
+
+Every message box has a microphone. What you say is sent as a message, so "add milk to
+shopping" or "where are my keys?" works from any chat. It uses the phone's own speech
+recognition.
 
 A home screen widget shows what is next in reading, training and jobs.
 

@@ -1,6 +1,12 @@
 package app.daypath.ui
 
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -282,10 +288,31 @@ fun Field(
     }
 }
 
-/** The message field with its send button, used on Home and in every thread. */
+/** Opens the phone's own speech recognition and hands back what was said. Returns null
+ *  where the phone has none, so the microphone is simply not shown. */
+@Composable
+fun rememberVoice(onHeard: (String) -> Unit): (() -> Unit)? {
+    val context = LocalContext.current
+    val intent = remember {
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say it")
+    }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+        if (!heard.isNullOrEmpty()) onHeard(heard)
+    }
+    val available = remember { intent.resolveActivity(context.packageManager) != null }
+    if (!available) return null
+    return { runCatching { launcher.launch(intent) } }
+}
+
+/** The message field with a microphone and a send button, used on Home, in every thread
+ *  and on the list pages. What is spoken is sent straight away. */
 @Composable
 fun AskBar(hint: String, modifier: Modifier = Modifier, onSend: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
+    val listen = rememberVoice { heard -> onSend(heard) }
     fun send() {
         val message = text.trim()
         if (message.isNotEmpty()) {
@@ -294,7 +321,9 @@ fun AskBar(hint: String, modifier: Modifier = Modifier, onSend: (String) -> Unit
         }
     }
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.Bottom) {
-        Field(text, { text = it }, hint, Modifier.weight(1f), onDone = ::send)
+        Field(text, { text = it }, hint, Modifier.weight(1f), onDone = ::send, trailing = if (listen == null) null else {
+            { IconBtn(Icons.mic, "Speak", colors.ink2, listen) }
+        })
         Gap(8.dp)
         Box(
             Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(colors.ink).clickable(role = Role.Button, onClickLabel = "Send", onClick = ::send),

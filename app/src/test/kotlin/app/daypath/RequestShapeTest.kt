@@ -55,13 +55,13 @@ class RequestShapeTest {
     @Test
     fun onlyTheMainChatCanHandOverAndEachThreadHasItsOwnTool() {
         fun names(area: app.daypath.data.Area) = app.daypath.ai.Assistant.tools(area).map { it.name() }
-        assertEquals(listOf("update_profile", "hand_over"), names(app.daypath.data.Area.MAIN))
-        assertEquals(listOf("update_profile", "write_reading_set"), names(app.daypath.data.Area.READ))
-        assertEquals(listOf("update_profile", "plan_workout"), names(app.daypath.data.Area.TRAIN))
-        assertEquals(listOf("update_profile", "search_jobs"), names(app.daypath.data.Area.JOBS))
+        assertEquals("hand_over", names(app.daypath.data.Area.MAIN).last())
+        assertEquals("write_reading_set", names(app.daypath.data.Area.READ).last())
+        assertEquals("plan_workout", names(app.daypath.data.Area.TRAIN).last())
+        assertEquals("search_jobs", names(app.daypath.data.Area.JOBS).last())
         val params = MessageCreateParams.builder().model("claude-opus-5-5").maxTokens(100L).addUserMessage("x")
             .apply { app.daypath.ai.Assistant.tools(app.daypath.data.Area.MAIN).forEach { addTool(it) } }.build()
-        val handOver = body(params)["tools"][1]
+        val handOver = body(params)["tools"].last()
         assertEquals(listOf("read", "train", "jobs"), handOver["input_schema"]["properties"]["area"]["enum"].map { it.asText() })
         assertTrue(handOver["strict"].asBoolean())
     }

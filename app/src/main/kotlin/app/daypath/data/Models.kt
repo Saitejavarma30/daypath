@@ -17,6 +17,9 @@ data class AppState(
     val backgroundRefresh: Boolean = true,
     /** "system", "light" or "dark". */
     val theme: String = "system",
+    val todos: List<Todo> = emptyList(),
+    val places: List<Place> = emptyList(),
+    val logs: List<LogEntry> = emptyList(),
 ) {
     /** Sets not finished yet: the shelf to pick from. */
     val shelf: List<ReadingSet> get() = reading.filter { !it.finished }
@@ -145,6 +148,20 @@ data class Job(
     /** Marked by the owner once the interview for this opening is done. */
     val interviewed: Boolean = false,
 )
+
+/** One thing to do, on a named list such as "To do" or "Shopping". */
+@Serializable
+data class Todo(val id: String, val list: String, val text: String, val createdAt: Long, val doneAt: Long = 0) {
+    val done: Boolean get() = doneAt > 0
+}
+
+/** Where something was put. One entry per thing; saying it again moves it. */
+@Serializable
+data class Place(val id: String, val item: String, val place: String, val at: Long)
+
+/** One entry in a day-to-day tracker, such as water, weight or sleep. */
+@Serializable
+data class LogEntry(val id: String, val tracker: String, val value: String, val note: String, val at: Long)
 
 /** One API key. The secret itself is kept apart, encrypted; this is the bookkeeping. */
 @Serializable

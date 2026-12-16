@@ -5,6 +5,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.test.core.app.ApplicationProvider
 import app.daypath.data.Area
+import app.daypath.data.LogEntry
+import app.daypath.data.Place
+import app.daypath.data.Todo
 import app.daypath.data.Card
 import app.daypath.data.Exercise
 import app.daypath.data.Job
@@ -62,6 +65,12 @@ class ScreensTest {
                     Job("j3", "Senior Full-Stack Engineer, LLM Platform", "Tessellate", "Bengaluru", "https://example.invalid/3", "Naukri", "TypeScript and Python platform work across backend and frontend.", "1 week ago", 1), // tells-ok: sample job titles
                 ),
                 lastJobSearchAt = if (withWork) 5 else 0,
+                todos = if (!withWork) emptyList() else listOf(
+                    Todo("t1", "To do", "Call the bank about the card", 1), Todo("t2", "To do", "Renew passport", 2),
+                    Todo("t3", "Shopping", "Milk", 3), Todo("t4", "To do", "Book the dentist", 4, 9),
+                ),
+                places = if (!withWork) emptyList() else listOf(Place("keys", "Keys", "Top drawer of the desk", System.currentTimeMillis()), Place("passport", "Passport", "Blue folder, second shelf", 1)),
+                logs = if (!withWork) emptyList() else listOf(LogEntry("l1", "Water", "2 glasses", "", System.currentTimeMillis()), LogEntry("l2", "Water", "1 glass", "", 5), LogEntry("l3", "Weight", "72.4 kg", "after the gym", 5)),
             )
         }
         if (app.store.messages(Area.MAIN).isEmpty() && withWork) {
@@ -92,6 +101,8 @@ class ScreensTest {
         shot("thread", dark, Nav(Route.Thread(Area.MAIN)))
         shot("thread-empty", dark, Nav(Route.Thread(Area.TRAIN)))
         shot("settings", dark, Nav(Route.Settings))
+        shot("todos", dark, Nav(Route.Todos))
+        shot("tracker", dark, Nav(Route.Tracker))
         seed(withWork = false)
         shot("home-empty", dark, Nav())
         shot("jobs-empty", dark, Nav(Route.Jobs))

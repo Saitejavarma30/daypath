@@ -21,7 +21,7 @@ class App : Application(), SingletonImageLoader.Factory {
     val secrets: Secrets by lazy { Secrets(this) }
     val catalogue: Catalogue by lazy { Catalogue(this) }
     val planner: Planner by lazy { Planner(this, store, Claude(store, secrets), catalogue) }
-    val assistant: Assistant by lazy { Assistant(store, Claude(store, secrets), planner) }
+    val assistant: Assistant by lazy { Assistant(store, Claude(store, secrets), planner, actions) }
     val actions: Actions by lazy { Actions(this) }
 
     override fun onCreate() {

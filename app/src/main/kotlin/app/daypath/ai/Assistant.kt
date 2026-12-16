@@ -1,5 +1,6 @@
 package app.daypath.ai
 
+import app.daypath.Actions
 import app.daypath.data.Area
 import app.daypath.data.ChatMessage
 import app.daypath.data.Profile
@@ -19,6 +20,7 @@ class Assistant(
     private val store: Store,
     private val claude: Claude,
     private val planner: Planner,
+    private val actions: Actions,
 ) {
     /** Answers the newest message in [area]. Returns the area the question was handed to,
      *  or null when it was answered here. [onStep] gets a short line for each piece of work. */
@@ -74,10 +76,10 @@ class Assistant(
     }
 
     private fun skillsFor(area: Area): String = when (area) {
-        Area.MAIN -> planner.skill("assistant") + "\n\n" + planner.skill("general")
-        Area.READ -> planner.skill("read_chat") + "\n\n" + planner.skill("general")
-        Area.TRAIN -> planner.skill("train_chat") + "\n\n" + planner.skill("general")
-        Area.JOBS -> planner.skill("jobs_chat") + "\n\n" + planner.skill("general")
+        Area.MAIN -> planner.skill("assistant") + "\n\n" + planner.skill("general") + "\n\n" + planner.skill("lists")
+        Area.READ -> planner.skill("read_chat") + "\n\n" + planner.skill("general") + "\n\n" + planner.skill("lists")
+        Area.TRAIN -> planner.skill("train_chat") + "\n\n" + planner.skill("general") + "\n\n" + planner.skill("lists")
+        Area.JOBS -> planner.skill("jobs_chat") + "\n\n" + planner.skill("general") + "\n\n" + planner.skill("lists")
     }
 
     private class ToolOutcome(val text: String, val failed: Boolean = false)
@@ -105,6 +107,25 @@ class Assistant(
                     val added = planner.searchJobs(onStep)
                     ToolOutcome("$added new openings were added to Jobs.")
                 }
+                ADD_TODO -> {
+                    onStep("Adding it to your list")
+                    actions.addTodo(text("list"), text("text"))
+                    ToolOutcome("Added to ${text("list").ifEmpty { Actions.DEFAULT_LIST }}.")
+                }
+                COMPLETE_TODO -> {
+                    val done = actions.completeTodo(text("text"))
+                    if (done == null) ToolOutcome("No open item matches that.", true) else ToolOutcome("Ticked off: ${done.text}")
+                }
+                REMEMBER_PLACE -> {
+                    onStep("Noting where it is")
+                    actions.setPlace(text("item"), text("place"))
+                    ToolOutcome("Noted.")
+                }
+                LOG_TRACKER -> {
+                    onStep("Logging it")
+                    actions.addLog(text("tracker"), text("value"), text("note"))
+                    ToolOutcome("Logged.")
+                }
                 HAND_OVER -> ToolOutcome("Only the main chat hands over.", true)
                 else -> ToolOutcome("Unknown tool.", true)
             }
@@ -119,6 +140,10 @@ class Assistant(
         const val PLAN_WORKOUT = "plan_workout"
         const val SEARCH_JOBS = "search_jobs"
         const val HAND_OVER = "hand_over"
+        const val ADD_TODO = "add_todo"
+        const val COMPLETE_TODO = "complete_todo"
+        const val REMEMBER_PLACE = "remember_place"
+        const val LOG_TRACKER = "log_tracker"
         private const val MAX_TOOL_ROUNDS = 6
         private const val HISTORY = 40
         private const val MAIN_CONTEXT = 12
@@ -165,6 +190,10 @@ class Assistant(
 
         fun tools(area: Area): List<Tool> = listOf(
             tool(UPDATE_PROFILE, "Save lasting facts about the person. Each field you fill replaces what was saved for it, so write the full new text. Use empty strings for fields that do not change.", Schemas.profileUpdate),
+            tool(ADD_TODO, "Add one thing to one of their to-do lists. Call it once per thing.", Schemas.addTodo),
+            tool(COMPLETE_TODO, "Tick off an open to-do item they say is done.", Schemas.completeTodo),
+            tool(REMEMBER_PLACE, "Note where they put something, replacing any earlier place for the same thing.", Schemas.rememberPlace),
+            tool(LOG_TRACKER, "Add an entry to a day-to-day tracker such as water, weight, sleep or spending.", Schemas.logTracker),
         ) + when (area) {
             Area.MAIN -> listOf(tool(HAND_OVER, "Move their latest message to the Read, Train or Jobs thread, where it is answered and the work is done. Ends your turn.", Schemas.handOver))
             Area.READ -> listOf(tool(WRITE_READING_SET, "Write one more set of reading cards on what they ask for and add it to their shelf. With replace_unfinished true, the unread and unsaved sets are cleared and a fresh shelf of ten is written instead.", Schemas.planRequest))

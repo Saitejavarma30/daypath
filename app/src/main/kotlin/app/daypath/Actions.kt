@@ -8,6 +8,9 @@ import app.daypath.data.Card
 import app.daypath.data.Exercise
 import app.daypath.data.JobStatus
 import app.daypath.data.KeySlot
+import app.daypath.data.LogEntry
+import app.daypath.data.Place
+import app.daypath.data.Todo
 import app.daypath.data.Pictures
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
@@ -111,6 +114,54 @@ class Actions(private val app: App) {
         store.update { s -> s.copy(jobs = s.jobs.map { if (it.id == id) it.copy(interviewed = given) else it }) }
     }
 
+    // To-do lists and tracker. The chat uses these too, so typing, tapping and speaking
+    // all end up in the same place.
+
+    fun addTodo(list: String, text: String) {
+        val item = text.trim()
+        if (item.isEmpty()) return
+        val now = System.currentTimeMillis()
+        store.update { it.copy(todos = it.todos + Todo(UUID.randomUUID().toString(), list.trim().ifEmpty { DEFAULT_LIST }, item, now)) }
+    }
+
+    fun toggleTodo(id: String) {
+        val now = System.currentTimeMillis()
+        store.update { s -> s.copy(todos = s.todos.map { if (it.id == id) it.copy(doneAt = if (it.done) 0 else now) else it }) }
+    }
+
+    /** Ticks off the open item that best matches [text]. Returns it, or null when nothing matches. */
+    fun completeTodo(text: String): Todo? {
+        val wanted = text.trim().lowercase()
+        val open = store.state.value.todos.filter { !it.done }
+        val match = open.firstOrNull { it.text.lowercase() == wanted }
+            ?: open.firstOrNull { it.text.lowercase().contains(wanted) || wanted.contains(it.text.lowercase()) }
+            ?: return null
+        toggleTodo(match.id)
+        return match
+    }
+
+    fun deleteTodo(id: String) = store.update { s -> s.copy(todos = s.todos.filterNot { it.id == id }) }
+
+    fun clearDoneTodos() = store.update { s -> s.copy(todos = s.todos.filterNot { it.done }) }
+
+    fun setPlace(item: String, place: String) {
+        val name = item.trim()
+        if (name.isEmpty() || place.isBlank()) return
+        val id = name.lowercase()
+        val now = System.currentTimeMillis()
+        store.update { s -> s.copy(places = listOf(Place(id, name, place.trim(), now)) + s.places.filterNot { it.id == id }) }
+    }
+
+    fun deletePlace(id: String) = store.update { s -> s.copy(places = s.places.filterNot { it.id == id }) }
+
+    fun addLog(tracker: String, value: String, note: String) {
+        if (tracker.isBlank() || value.isBlank()) return
+        val entry = LogEntry(UUID.randomUUID().toString(), tracker.trim(), value.trim(), note.trim(), System.currentTimeMillis())
+        store.update { s -> s.copy(logs = listOf(entry) + s.logs) }
+    }
+
+    fun deleteLog(id: String) = store.update { s -> s.copy(logs = s.logs.filterNot { it.id == id }) }
+
     // Chat
 
     private val _moves = MutableSharedFlow<Area>(extraBufferCapacity = 4)
@@ -195,6 +246,8 @@ class Actions(private val app: App) {
     }
 
     companion object {
+        const val DEFAULT_LIST = "To do"
+
         fun spentThisMonth(state: AppState): Double =
             KeyPool.totalSpent(KeyPool.rollMonth(state.keys, KeyPool.monthOf(System.currentTimeMillis())), KeyPool.monthOf(System.currentTimeMillis()))
     }

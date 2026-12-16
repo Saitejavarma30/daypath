@@ -44,6 +44,9 @@ class DbTest {
         spendLog = listOf(Spend(1, "reading", "Personal", "m", 0.25)),
         backgroundRefresh = false,
         theme = "dark",
+        todos = listOf(app.daypath.data.Todo("t1", "Shopping", "Milk", 1), app.daypath.data.Todo("t2", "To do", "Call the bank", 2, 9)),
+        places = listOf(app.daypath.data.Place("keys", "Keys", "Top drawer", 4)),
+        logs = listOf(app.daypath.data.LogEntry("l1", "Water", "2 glasses", "", 6)),
     )
 
     @Test
@@ -93,6 +96,7 @@ class DbTest {
                 execSQL("CREATE TABLE reading_sets (id TEXT PRIMARY KEY, number INTEGER NOT NULL, topic TEXT NOT NULL, title TEXT NOT NULL, why TEXT NOT NULL, created_at INTEGER NOT NULL, finished_at INTEGER NOT NULL)")
                 execSQL("CREATE TABLE cards (id TEXT PRIMARY KEY, set_id TEXT NOT NULL REFERENCES reading_sets(id) ON DELETE CASCADE, position INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, takeaway TEXT NOT NULL, image TEXT NOT NULL, image_credit TEXT NOT NULL, seen INTEGER NOT NULL, kept INTEGER NOT NULL, unclear INTEGER NOT NULL)")
                 execSQL("INSERT INTO reading_sets VALUES ('s9', 9, 'AI', 'Old set', 'why', 1, 0)")
+                listOf("todos", "places", "tracker_logs").forEach { execSQL("DROP TABLE $it") } // tells-ok: SQL, not interface text
                 execSQL("DROP TABLE jobs")
                 execSQL("CREATE TABLE jobs (id TEXT PRIMARY KEY, title TEXT NOT NULL, company TEXT NOT NULL, location TEXT NOT NULL, url TEXT NOT NULL, source TEXT NOT NULL, fit TEXT NOT NULL, posted TEXT NOT NULL, found_at INTEGER NOT NULL, status TEXT NOT NULL)")
                 execSQL("INSERT INTO jobs VALUES ('j9', 't', 'c', 'l', 'u', 's', 'f', 'p', 5, 'APPLIED')")
@@ -109,7 +113,7 @@ class DbTest {
         assertEquals(Profile.DEFAULT_JOB_NOTES, state.profile.jobNotes)
         assertTrue(state.profile.jobSites.startsWith("jobs.micro1.ai"))
         assertEquals("left knee", state.profile.gymNotes)
-        val changed = state.copy(reading = state.reading.map { it.copy(saved = true) }, jobs = state.jobs.map { it.copy(interviewed = true) })
+        val changed = state.copy(reading = state.reading.map { it.copy(saved = true) }, jobs = state.jobs.map { it.copy(interviewed = true) }, todos = listOf(app.daypath.data.Todo("t", "To do", "x", 1)))
         db.save(state, changed)
         assertEquals(changed, db.load())
         db.close()

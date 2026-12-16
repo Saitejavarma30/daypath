@@ -2,10 +2,15 @@ package app.daypath
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
+import app.daypath.ai.Assistant
+import app.daypath.ai.Prompts
 import app.daypath.data.Area
 import app.daypath.data.KeySlot
 import app.daypath.ui.DaypathTheme
 import kotlinx.coroutines.awaitCancellation
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +27,28 @@ class TabsTest {
     private val app: App get() = ApplicationProvider.getApplicationContext()
 
     @Test
+    fun listsAndPlacesAreKeptTickedOffAndReplaced() {
+        val act = app.actions
+        act.addTodo("", "Call the bank")
+        act.addTodo("Shopping", "Milk")
+        assertEquals(listOf("To do", "Shopping"), app.store.state.value.todos.map { it.list })
+        assertEquals("Call the bank", act.completeTodo("the bank call")?.text ?: act.completeTodo("call the bank")?.text)
+        assertEquals(1, app.store.state.value.todos.count { it.done })
+        assertNull(act.completeTodo("something else entirely"))
+        act.clearDoneTodos()
+        assertEquals(listOf("Milk"), app.store.state.value.todos.map { it.text })
+        act.setPlace("Keys", "Top drawer")
+        act.setPlace("keys", "Bag")
+        assertEquals(listOf("Bag"), app.store.state.value.places.map { it.place })
+        act.addLog("Water", "2 glasses", "")
+        assertEquals("Water", app.store.state.value.logs.single().tracker)
+        val context = Prompts.chatContext(app.store.state.value, System.currentTimeMillis(), Area.MAIN, "skill", emptyList())
+        assertTrue(context.contains("keys: Bag"))
+        assertTrue(context.contains("Shopping: Milk"))
+        assertEquals(listOf("update_profile", "add_todo", "complete_todo", "remember_place", "log_tracker", "hand_over"), Assistant.tools(Area.MAIN).map { it.name() })
+    }
+
+    @Test
     fun switchingTabsNeverCrashes() {
         app.store.update { it.copy(keys = listOf(KeySlot("k", "Personal"))) }
         val nav = Nav()
@@ -35,7 +62,7 @@ class TabsTest {
             }
             rule.runOnUiThread { nav.go(Route.Thread(Area.MAIN)); nav.go(Route.Settings) }
             rule.waitForIdle()
-            rule.runOnUiThread { nav.back(); nav.back(); nav.go(Route.Library); nav.go(Route.History); nav.go(Route.SetIntro("missing")) }
+            rule.runOnUiThread { nav.back(); nav.back(); nav.go(Route.Library); nav.go(Route.History); nav.go(Route.SetIntro("missing")); nav.go(Route.Todos); nav.go(Route.Tracker) }
             rule.waitForIdle()
             listOf(Tasks.READING, Tasks.WORKOUT, Tasks.JOBS).forEach { Tasks.stop(it) }
         }

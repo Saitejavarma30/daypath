@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** The app's one database file, daypath.db. Everything except the API key secrets is here. */
-class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(context, name, null, 2) {
+class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(context, name, null, 3) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -41,6 +41,16 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
                 body TEXT NOT NULL, link TEXT NOT NULL, created_at INTEGER NOT NULL)""",
             "CREATE INDEX messages_by_area ON messages (area, id)",
         ).forEach(db::execSQL)
+        createLists(db)
+    }
+
+    /** Tables for the to-do lists and the tracker, added in version 3. */
+    private fun createLists(db: SQLiteDatabase) {
+        listOf(
+            "CREATE TABLE todos (id TEXT PRIMARY KEY, list TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, done_at INTEGER NOT NULL)",
+            "CREATE TABLE places (id TEXT PRIMARY KEY, item TEXT NOT NULL, place TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+            "CREATE TABLE tracker_logs (id TEXT PRIMARY KEY, tracker TEXT NOT NULL, value TEXT NOT NULL, note TEXT NOT NULL, at INTEGER NOT NULL)",
+        ).forEach(db::execSQL)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -56,6 +66,7 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
                 Triple("job_sites", "linkedin.com\nwellfound.com\nnaukri.com\nindeed.com", d.jobSites),
             ).forEach { (name, old, new) -> db.execSQL("UPDATE settings SET value = ? WHERE name = ? AND value = ?", arrayOf(new, name, old)) }
         }
+        if (oldVersion < 3) createLists(db)
     }
 
     // ---- state ----
@@ -105,6 +116,9 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
             },
             backgroundRefresh = settings["background_refresh"] != "0",
             theme = settings["theme"] ?: "system",
+            todos = db.rows("SELECT id, list, body, created_at, done_at FROM todos ORDER BY created_at, rowid") { Todo(it.getString(0), it.getString(1), it.getString(2), it.getLong(3), it.getLong(4)) },
+            places = db.rows("SELECT id, item, place, updated_at FROM places ORDER BY updated_at DESC, rowid") { Place(it.getString(0), it.getString(1), it.getString(2), it.getLong(3)) },
+            logs = db.rows("SELECT id, tracker, value, note, at FROM tracker_logs ORDER BY at DESC, rowid") { LogEntry(it.getString(0), it.getString(1), it.getString(2), it.getString(3), it.getLong(4)) },
         )
     }
 
@@ -156,6 +170,15 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
             }
             sync(db, "jobs", old?.jobs.orEmpty(), new.jobs, { it.id }) { j ->
                 db.insert("jobs", null, values("id" to j.id, "title" to j.title, "company" to j.company, "location" to j.location, "url" to j.url, "source" to j.source, "fit" to j.fit, "posted" to j.posted, "found_at" to j.foundAt, "status" to j.status.name, "interviewed" to j.interviewed))
+            }
+            sync(db, "todos", old?.todos.orEmpty(), new.todos, { it.id }) { x ->
+                db.insert("todos", null, values("id" to x.id, "list" to x.list, "body" to x.text, "created_at" to x.createdAt, "done_at" to x.doneAt))
+            }
+            sync(db, "places", old?.places.orEmpty(), new.places, { it.id }) { x ->
+                db.insert("places", null, values("id" to x.id, "item" to x.item, "place" to x.place, "updated_at" to x.at))
+            }
+            sync(db, "tracker_logs", old?.logs.orEmpty(), new.logs, { it.id }) { x ->
+                db.insert("tracker_logs", null, values("id" to x.id, "tracker" to x.tracker, "value" to x.value, "note" to x.note, "at" to x.at))
             }
             db.setTransactionSuccessful()
         } finally {

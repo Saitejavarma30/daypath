@@ -36,6 +36,8 @@ import app.daypath.ui.SetIntroScreen
 import app.daypath.ui.SettingsScreen
 import app.daypath.ui.SetupKeyScreen
 import app.daypath.ui.ThreadScreen
+import app.daypath.ui.TodosScreen
+import app.daypath.ui.TrackerScreen
 import app.daypath.ui.TrainScreen
 import app.daypath.ui.colors
 
@@ -51,11 +53,13 @@ sealed interface Route {
     data object Chats : Route
     data class Thread(val area: Area) : Route
     data object Settings : Route
+    data object Todos : Route
+    data object Tracker : Route
 
     /** Index of the bottom tab this screen sits under, or null when the bar is hidden. */
     val tab: Int?
         get() = when (this) {
-            Home -> 0
+            Home, Todos, Tracker -> 0
             Read, Library, is SetIntro -> 1
             Train, History -> 2
             Jobs -> 3
@@ -166,6 +170,8 @@ fun DaypathApp(app: App, nav: Nav) {
                     Route.Chats -> ChatsScreen(view)
                     is Route.Thread -> ThreadScreen(view, route.area)
                     Route.Settings -> SettingsScreen(view)
+                    Route.Todos -> TodosScreen(view)
+                    Route.Tracker -> TrackerScreen(view)
                 }
             }
             route.tab?.let { BottomNav(it) { index -> nav.tab(index) } }

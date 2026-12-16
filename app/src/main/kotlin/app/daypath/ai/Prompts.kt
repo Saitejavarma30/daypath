@@ -228,6 +228,24 @@ object Prompts {
         }
         val lastDone = maxOf(s.reading.maxOfOrNull { it.finishedAt } ?: 0, s.workouts.maxOfOrNull { it.finishedAt } ?: 0)
         if (lastDone > 0) appendLine("Days since they last finished anything: ${Planner.daysBetween(lastDone, now)}.")
+        val open = s.todos.filter { !it.done }
+        if (open.isNotEmpty()) {
+            appendLine()
+            appendLine("Open to-do items:")
+            open.groupBy { it.list }.forEach { (list, items) -> appendLine("- $list: " + items.take(30).joinToString("; ") { it.text }) }
+        }
+        if (s.places.isNotEmpty()) {
+            appendLine()
+            appendLine("Where they said things are:")
+            s.places.take(80).forEach { appendLine("- ${it.item}: ${it.place} (noted ${Planner.daysBetween(it.at, now)} days ago)") }
+        }
+        if (s.logs.isNotEmpty()) {
+            appendLine()
+            appendLine("Trackers, latest entry first:")
+            s.logs.groupBy { it.tracker }.forEach { (name, entries) ->
+                appendLine("- $name: " + entries.take(5).joinToString("; ") { "${it.value} (${Planner.daysBetween(it.at, now)} days ago)" })
+            }
+        }
         if (area != Area.MAIN && mainChat.isNotEmpty()) {
             appendLine()
             appendLine("This is the ${area.title} thread. Recent messages from the main chat, for context:")
@@ -299,6 +317,18 @@ object Schemas {
     )
 
     val shelfPlan = obj("sets" to list(obj("topic" to str(), "title" to str(), "why" to str())))
+
+    val addTodo = obj(
+        "list" to str("Name of the list, reusing an existing one where it fits. Empty string for the general to-do list."),
+        "text" to str("The thing to do, in a few words"),
+    )
+    val completeTodo = obj("text" to str("The open item, as it is written on the list"))
+    val rememberPlace = obj("item" to str("The thing, for example Keys or Passport"), "place" to str("Where it is"))
+    val logTracker = obj(
+        "tracker" to str("Name of the tracker, reusing an existing one where it fits, for example Water or Weight"),
+        "value" to str("The amount with its unit, for example 2 glasses or 72.4 kg"),
+        "note" to str("Anything extra they said, or an empty string"),
+    )
 
     val nothing = obj()
 

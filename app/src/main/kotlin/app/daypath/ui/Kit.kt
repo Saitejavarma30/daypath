@@ -32,6 +32,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import app.daypath.data.AppState
+import app.daypath.ai.Provider
+import app.daypath.ai.KeyPool
+import androidx.compose.ui.draw.rotate
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -310,7 +316,7 @@ fun rememberVoice(onHeard: (String) -> Unit): (() -> Unit)? {
 /** The message field with a microphone and a send button, used in every thread and on
  *  the list pages. What is spoken is written into the field to check before sending. */
 @Composable
-fun AskBar(hint: String, modifier: Modifier = Modifier, onSend: (String) -> Unit) {
+fun AskBar(hint: String, modifier: Modifier = Modifier, above: (@Composable () -> Unit)? = null, onSend: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val listen = rememberVoice { heard -> text = if (text.isBlank()) heard else text.trimEnd() + " " + heard }
     fun send() {
@@ -320,7 +326,12 @@ fun AskBar(hint: String, modifier: Modifier = Modifier, onSend: (String) -> Unit
             onSend(message)
         }
     }
-    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.Bottom) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+      if (above != null) {
+          above()
+          Gap(8.dp)
+      }
+      Row(verticalAlignment = Alignment.Bottom) {
         Field(text, { text = it }, hint, Modifier.weight(1f), onDone = ::send, trailing = if (listen == null) null else {
             { IconBtn(Icons.mic, "Speak", colors.ink2, listen) }
         })
@@ -329,6 +340,44 @@ fun AskBar(hint: String, modifier: Modifier = Modifier, onSend: (String) -> Unit
             Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(colors.ink).clickable(role = Role.Button, onClickLabel = "Send", onClick = ::send),
             Alignment.Center,
         ) { Icon(Icons.send, "Send", Modifier.size(24.dp), colors.onInk) }
+      }
+    }
+}
+
+/** The model in use, shown above a message field. Tapping it lists every model the saved
+ *  keys can reach, grouped by company. The choice applies to the whole app. */
+@Composable
+fun ModelChip(state: AppState, onPick: (String) -> Unit, onOpen: () -> Unit = {}) {
+    val choices = KeyPool.choices(state)
+    if (choices.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    val chosen = state.profile.model
+    val inUse = chosen.takeIf { model -> choices.any { it.first == Provider.ofModel(model) } && Provider.entries.none { it.id == model } }
+        ?: choices.firstNotNullOfOrNull { it.second.firstOrNull() }
+    Box {
+        Row(
+            Modifier.clip(RoundedCornerShape(10.dp)).background(colors.surface3)
+                .clickable(role = Role.Button, onClickLabel = "Choose the model") { open = true; onOpen() }
+                .padding(start = 12.dp, end = 8.dp).height(32.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            T(inUse ?: "Loading models", Type.small, colors.ink2, maxLines = 1)
+            Gap(4.dp)
+            Icon(Icons.chevron, null, Modifier.size(14.dp).rotate(90f), colors.ink3)
+        }
+        DropdownMenu(open, { open = false }, containerColor = colors.surface) {
+            choices.forEach { (provider, models) ->
+                Eyebrow(provider.title, modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp))
+                if (models.isEmpty()) T("Loading the list. Open this again in a moment.", Type.small, colors.ink3, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                models.forEach { model ->
+                    DropdownMenuItem(
+                        text = { T(model, Type.bodyL, colors.ink) },
+                        onClick = { open = false; onPick(model) },
+                        trailingIcon = if (model == inUse) { { Icon(Icons.check, "In use", Modifier.size(18.dp), colors.ink) } } else null,
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -173,6 +173,10 @@ data class KeySlot(
     val spentUsd: Double = 0.0,
     val blockedUntil: Long = 0,
     val blockedWhy: String = "",
+    /** "claude", "gemini" or "openai". */
+    val provider: String = "claude",
+    /** The models this key can use, as its company listed them. Claude's are built in. */
+    val models: List<String> = emptyList(),
 )
 
 @Serializable

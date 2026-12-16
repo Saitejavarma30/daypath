@@ -215,12 +215,17 @@ fun ReaderScreen(v: View, setId: String) {
                     }
                 }
             }
-            IconBtn(Icons.chat, "Ask about this set") { v.nav.go(Route.Thread(Area.READ)) }
+            IconBtn(Icons.chat, "Open the reading chat") { v.nav.go(Route.Thread(Area.READ)) }
         }
         HorizontalPager(pager, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 12.dp) { i ->
             CardFace(set, set.cards[i])
         }
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        // A question about the card in view goes to the reading thread, which is told which card it is.
+        AskBar("Ask about this card", above = { ModelChip(v.s, v.act::setModel, v.act::loadModelLists) }) { text ->
+            v.act.askAboutCard(set, card, text)
+            v.nav.go(Route.Thread(Area.READ))
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             SquareBtn(Icons.back, "Previous card", enabled = page > 0) { scope.launch { pager.animateScrollToPage(page - 1) } }
             Gap(8.dp)
             Toggle("Unclear", Icons.unclear, card.unclear, Tone(colors.ink, colors.surface3, colors.ink), Modifier.weight(1f)) { v.act.toggleUnclear(set.id, card.id) }

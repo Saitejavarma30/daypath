@@ -100,6 +100,9 @@ class DbTest {
                 execSQL("DROP TABLE jobs")
                 execSQL("CREATE TABLE jobs (id TEXT PRIMARY KEY, title TEXT NOT NULL, company TEXT NOT NULL, location TEXT NOT NULL, url TEXT NOT NULL, source TEXT NOT NULL, fit TEXT NOT NULL, posted TEXT NOT NULL, found_at INTEGER NOT NULL, status TEXT NOT NULL)")
                 execSQL("INSERT INTO jobs VALUES ('j9', 't', 'c', 'l', 'u', 's', 'f', 'p', 5, 'APPLIED')")
+                execSQL("DROP TABLE api_keys")
+                execSQL("CREATE TABLE api_keys (id TEXT PRIMARY KEY, position INTEGER NOT NULL, label TEXT NOT NULL, limit_usd REAL NOT NULL, month TEXT NOT NULL, spent_usd REAL NOT NULL, blocked_until INTEGER NOT NULL, blocked_why TEXT NOT NULL)")
+                execSQL("INSERT INTO api_keys VALUES ('k9', 0, 'Personal', 200, '', 0, 0, '')")
                 version = 1
             }
             close()
@@ -107,6 +110,7 @@ class DbTest {
         val db = Db(context, "old.db")
         val state = db.load()
         assertEquals("Old set", state.reading.single().title)
+        assertEquals("claude", state.keys.single().provider)
         assertEquals(false, state.reading.single().saved)
         assertEquals(false, state.jobs.single().interviewed)
         assertEquals(Profile.DEFAULT_JOB_LOCATIONS, state.profile.jobLocations)
@@ -117,6 +121,8 @@ class DbTest {
         db.save(state, changed)
         assertEquals(changed, db.load())
         db.close()
+        db.save(state, state.copy(keys = state.keys + KeySlot("g", "Gemini 1", provider = "gemini", models = listOf("gemini-4-pro", "gemini-3.8-flash"))))
+        assertEquals(listOf("gemini-4-pro", "gemini-3.8-flash"), db.load().keys.last().models)
     }
 
     @Test

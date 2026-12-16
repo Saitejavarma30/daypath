@@ -6,70 +6,54 @@ import app.daypath.data.ChatMessage
 import app.daypath.data.JobStatus
 import app.daypath.data.Profile
 import app.daypath.data.Store
-import com.anthropic.core.JsonValue
-import com.anthropic.models.messages.ContentBlockParam
-import com.anthropic.models.messages.StopReason
-import com.anthropic.models.messages.Tool
-import com.anthropic.models.messages.ToolResultBlockParam
-import com.anthropic.models.messages.ToolUseBlock
-import com.anthropic.models.messages.WebSearchTool20260318
-import com.fasterxml.jackson.databind.JsonNode
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /** The chat. One main thread answers anything and hands questions about reading, training
  *  or jobs to that area's own thread, which sees the main chat and can do the work. */
 class Assistant(
     private val store: Store,
-    private val claude: Claude,
+    private val ai: Ai,
     private val planner: Planner,
     private val actions: Actions,
 ) {
     /** Answers the newest message in [area]. Returns the area the question was handed to,
      *  or null when it was answered here. [onStep] gets a short line for each piece of work. */
-    suspend fun answer(area: Area, onStep: (String) -> Unit = {}): Area? {
+    suspend fun answer(area: Area, focus: String = "", onStep: (String) -> Unit = {}): Area? {
         val context = Prompts.chatContext(
             s = store.state.value,
             now = System.currentTimeMillis(),
             area = area,
             skills = skillsFor(area),
             mainChat = if (area == Area.MAIN) emptyList() else store.messages(Area.MAIN, MAIN_CONTEXT),
-        )
-        val builder = planner.base(8000L, context)
-        tools(area).forEach { builder.addTool(it) }
-        builder.addTool(WebSearchTool20260318.builder().maxUses(5L).build())
-        turns(store.messages(area, HISTORY)).forEach { (fromUser, text) ->
-            if (fromUser) builder.addUserMessage(text) else builder.addAssistantMessage(text)
-        }
+        ) + if (focus.isBlank()) "" else "\n\n" + focus
+        val system = planner.system(context)
+        val tools = tools(area)
+        val turns: MutableList<Turn> = turns(store.messages(area, HISTORY)).map { (fromUser, text) -> if (fromUser) Turn.User(text) else Turn.Assistant(text) }.toMutableList()
 
-        var params = builder.build()
         val said = StringBuilder()
         repeat(MAX_TOOL_ROUNDS) {
-            val reply = claude.send("chat", params)
-            val text = planner.plainText(reply)
-            if (text.isNotBlank()) said.append(text).append("\n\n")
-            val calls = reply.content().mapNotNull { it.toolUse().orElse(null) }
-            if (reply.stopReason().orElse(null) != StopReason.TOOL_USE || calls.isEmpty()) {
+            val reply = ai.send("chat", Ask(system, turns, tools, searches = 5, maxTokens = 8000))
+            if (reply.text.isNotBlank()) said.append(reply.text).append("\n\n")
+            val calls = reply.calls
+            if (calls.isEmpty()) {
                 store.say(area, fromUser = false, text = said.toString().trim().ifEmpty { "Done." })
                 return null
             }
-            val handOver = calls.firstOrNull { it.name() == HAND_OVER }
+            val handOver = calls.firstOrNull { it.name == HAND_OVER }
             if (handOver != null && area == Area.MAIN) {
                 // Anything else asked for in the same turn, such as saving a fact, still happens.
                 calls.filter { it !== handOver }.forEach { runTool(it, onStep) }
-                val input = handOver._input().convert(JsonNode::class.java)
-                val target = Area.of(input?.get("area")?.asText("").orEmpty())
+                val input = handOver.input
+                val target = Area.of(input["area"]?.jsonPrimitive?.contentOrNull.orEmpty())
                 if (target != Area.MAIN) {
-                    val note = input?.get("note")?.asText("")?.trim().orEmpty()
+                    val note = input["note"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                     store.say(area, fromUser = false, text = note.ifEmpty { "Carrying on in ${target.title}." }, link = target)
                     return target
                 }
             }
-            val results = calls.map { call ->
-                val result = runTool(call, onStep)
-                ContentBlockParam.ofToolResult(
-                    ToolResultBlockParam.builder().toolUseId(call.id()).content(result.text).isError(result.failed).build(),
-                )
-            }
-            params = params.toBuilder().addMessage(reply).addUserMessageOfContentBlockParams(results).build()
+            turns += Turn.Work(reply, calls.map { call -> runTool(call, onStep).let { ToolResult(call, it.text, it.failed) } })
             onStep("Writing the reply")
         }
         store.say(area, fromUser = false, text = said.toString().trim().ifEmpty { "That took more steps than expected. Check Read, Train and Jobs to see what was done." })
@@ -85,12 +69,12 @@ class Assistant(
 
     private class ToolOutcome(val text: String, val failed: Boolean = false)
 
-    private suspend fun runTool(call: ToolUseBlock, onStep: (String) -> Unit): ToolOutcome {
-        val input = call._input().convert(JsonNode::class.java)
-        fun text(name: String) = input?.get(name)?.asText("")?.trim().orEmpty()
-        val replace = input?.get("replace_unfinished")?.asBoolean(false) ?: false
+    private suspend fun runTool(call: ToolCall, onStep: (String) -> Unit): ToolOutcome {
+        val input = call.input
+        fun text(name: String) = (input[name] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        val replace = (input["replace_unfinished"] as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull ?: false
         return try {
-            when (call.name()) {
+            when (call.name) {
                 UPDATE_PROFILE -> {
                     onStep("Saving what you told me")
                     store.update { st -> st.copy(profile = merge(st.profile, ::text)) }
@@ -193,20 +177,9 @@ class Assistant(
             )
         }
 
-        private fun tool(name: String, description: String, schema: Map<String, Any>): Tool = Tool.builder()
-            .name(name)
-            .description(description)
-            .strict(true)
-            .inputSchema(
-                Tool.InputSchema.builder()
-                    .properties(JsonValue.from(schema["properties"]))
-                    .required(@Suppress("UNCHECKED_CAST") (schema["required"] as List<String>))
-                    .putAdditionalProperty("additionalProperties", JsonValue.from(false))
-                    .build(),
-            )
-            .build()
+        private fun tool(name: String, description: String, schema: Map<String, Any>) = ToolSpec(name, description, schema)
 
-        fun tools(area: Area): List<Tool> = listOf(
+        fun tools(area: Area): List<ToolSpec> = listOf(
             tool(UPDATE_PROFILE, "Save lasting facts about the person. Each field you fill replaces what was saved for it, so write the full new text. Use empty strings for fields that do not change.", Schemas.profileUpdate),
             tool(ADD_TODO, "Add one thing to one of their to-do lists. Call it once per thing.", Schemas.addTodo),
             tool(COMPLETE_TODO, "Tick off an open to-do item they say is done.", Schemas.completeTodo),

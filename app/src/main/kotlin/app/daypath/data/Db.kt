@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** The app's one database file, daypath.db. Everything except the API key secrets is here. */
-class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(context, name, null, 3) {
+class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(context, name, null, 4) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -18,7 +18,8 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
             "CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
             """CREATE TABLE api_keys (id TEXT PRIMARY KEY, position INTEGER NOT NULL, label TEXT NOT NULL,
                 limit_usd REAL NOT NULL, month TEXT NOT NULL, spent_usd REAL NOT NULL,
-                blocked_until INTEGER NOT NULL, blocked_why TEXT NOT NULL)""",
+                blocked_until INTEGER NOT NULL, blocked_why TEXT NOT NULL,
+                provider TEXT NOT NULL DEFAULT 'claude', models TEXT NOT NULL DEFAULT '')""",
             "CREATE TABLE spend (at INTEGER NOT NULL, task TEXT NOT NULL, key_label TEXT NOT NULL, model TEXT NOT NULL, usd REAL NOT NULL)",
             """CREATE TABLE reading_sets (id TEXT PRIMARY KEY, number INTEGER NOT NULL, topic TEXT NOT NULL,
                 title TEXT NOT NULL, why TEXT NOT NULL, created_at INTEGER NOT NULL, finished_at INTEGER NOT NULL,
@@ -67,6 +68,10 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
             ).forEach { (name, old, new) -> db.execSQL("UPDATE settings SET value = ? WHERE name = ? AND value = ?", arrayOf(new, name, old)) }
         }
         if (oldVersion < 3) createLists(db)
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE api_keys ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude'")
+            db.execSQL("ALTER TABLE api_keys ADD COLUMN models TEXT NOT NULL DEFAULT ''")
+        }
     }
 
     // ---- state ----
@@ -107,8 +112,8 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
                 Job(it.getString(0), it.getString(1), it.getString(2), it.getString(3), it.getString(4), it.getString(5), it.getString(6), it.getString(7), it.getLong(8), runCatching { JobStatus.valueOf(it.getString(9)) }.getOrDefault(JobStatus.NEW), it.flag(10))
             },
             lastJobSearchAt = settings["last_job_search_at"]?.toLongOrNull() ?: 0,
-            keys = db.rows("SELECT id, label, limit_usd, month, spent_usd, blocked_until, blocked_why FROM api_keys ORDER BY position") {
-                KeySlot(it.getString(0), it.getString(1), it.getDouble(2), it.getString(3), it.getDouble(4), it.getLong(5), it.getString(6))
+            keys = db.rows("SELECT id, label, limit_usd, month, spent_usd, blocked_until, blocked_why, provider, models FROM api_keys ORDER BY position") {
+                KeySlot(it.getString(0), it.getString(1), it.getDouble(2), it.getString(3), it.getDouble(4), it.getLong(5), it.getString(6), it.getString(7), it.getString(8).split('\n').filter(String::isNotBlank))
             },
             totalLimitUsd = settings["total_limit_usd"]?.toDoubleOrNull() ?: 600.0,
             spendLog = db.rows("SELECT at, task, key_label, model, usd FROM spend ORDER BY at") {
@@ -147,7 +152,7 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
             if (old?.keys != new.keys) {
                 db.delete("api_keys", null, null)
                 new.keys.forEachIndexed { i, k ->
-                    db.insert("api_keys", null, values("id" to k.id, "position" to i, "label" to k.label, "limit_usd" to k.limitUsd, "month" to k.month, "spent_usd" to k.spentUsd, "blocked_until" to k.blockedUntil, "blocked_why" to k.blockedWhy))
+                    db.insert("api_keys", null, values("id" to k.id, "position" to i, "label" to k.label, "limit_usd" to k.limitUsd, "month" to k.month, "spent_usd" to k.spentUsd, "blocked_until" to k.blockedUntil, "blocked_why" to k.blockedWhy, "provider" to k.provider, "models" to k.models.joinToString("\n")))
                 }
             }
             if (old?.spendLog != new.spendLog) {

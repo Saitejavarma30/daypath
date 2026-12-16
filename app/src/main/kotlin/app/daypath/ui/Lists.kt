@@ -157,6 +157,6 @@ fun TrackerScreen(v: View) {
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
-        AskBar("Keys are in the top drawer...") { text -> v.act.ask(Area.MAIN, text) }
+        AskBar("Keys are in the top drawer...", above = { ModelChip(v.s, v.act::setModel, v.act::loadModelLists) }) { text -> v.act.ask(Area.MAIN, text) }
     }
 }

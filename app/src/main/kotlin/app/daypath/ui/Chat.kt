@@ -124,7 +124,7 @@ fun ThreadScreen(v: View, area: Area) {
                 starters.getValue(area).forEach { text -> Outlined(text, { v.act.ask(area, text) }, height = 40.dp) }
             }
         }
-        AskBar("Message") { text -> if (run == null) v.act.ask(area, text) }
+        AskBar("Message", above = { ModelChip(v.s, v.act::setModel, v.act::loadModelLists) }) { text -> if (run == null) v.act.ask(area, text) }
     }
 }
 

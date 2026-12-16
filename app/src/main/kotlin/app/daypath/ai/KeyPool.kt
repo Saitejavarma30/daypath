@@ -32,12 +32,38 @@ object KeyPool {
         return keys.filter { it.spentUsd < it.limitUsd && it.blockedUntil <= now }
     }
 
+    /** The key the next request goes to: the first usable key for the chosen model's
+     *  company, and failing that the first usable key of any other. */
+    fun next(state: AppState, now: Long): KeySlot? {
+        val keys = usable(state, now)
+        val wanted = Provider.ofModel(state.profile.model).id
+        return keys.firstOrNull { it.provider == wanted } ?: keys.firstOrNull()
+    }
+
+    /** The model a key is used with: the chosen one when it is that company's, otherwise
+     *  the company's best. Null when the key's model list has not been loaded yet. */
+    fun modelFor(state: AppState, slot: KeySlot): String? {
+        val chosen = state.profile.model
+        // A company's name alone stands for "its best model", used until its list has loaded.
+        return if (Provider.ofModel(chosen).id == slot.provider && chosen != slot.provider) chosen else modelsOf(slot).firstOrNull()
+    }
+
+    fun modelsOf(slot: KeySlot): List<String> =
+        if (slot.provider == Provider.CLAUDE.id) ClaudeBackend.MODELS else slot.models
+
+    /** What the model picker offers: every company that has a key, with its models. */
+    fun choices(state: AppState): List<Pair<Provider, List<String>>> =
+        Provider.entries.mapNotNull { provider ->
+            val keys = state.keys.filter { it.provider == provider.id }
+            if (keys.isEmpty()) null else provider to (keys.map(::modelsOf).firstOrNull { it.isNotEmpty() } ?: emptyList())
+        }
+
     fun whyNoneUsable(state: AppState, now: Long): String {
         val month = monthOf(now)
         val keys = rollMonth(state.keys, month)
         val cap = state.totalLimitUsd.toInt()
         return when {
-            keys.isEmpty() -> "Add a Claude API key in Settings first."
+            keys.isEmpty() -> "Add an API key in Settings first."
             totalSpent(keys, month) >= state.totalLimitUsd ->
                 "This month's total limit of " + cap + " USD is used up."
             else -> "No key can be used right now. " + keys.joinToString(" ") { k ->
@@ -57,8 +83,9 @@ object KeyPool {
         keys.map { if (it.id == id) it.copy(blockedUntil = 0, blockedWhy = "") else it }
 }
 
-/** List prices in US dollars per million tokens. The figures the app shows are estimates;
- *  the Claude Console has the real bill. */
+/** List prices in US dollars per million tokens. The figures the app shows are estimates,
+ *  and rougher for Gemini and OpenAI models, whose prices are matched by name; each
+ *  company's own console has the real bill. */
 object Pricing {
     data class Rate(val input: Double, val output: Double)
 
@@ -70,6 +97,21 @@ object Pricing {
     )
     private const val WEB_SEARCH_USD = 0.01
 
+    /** Part of a model's name, and the rate for names that hold it. First match wins. */
+    private val byName = listOf(
+        "flash-lite" to Rate(0.10, 0.40), "flash" to Rate(0.75, 3.75), "gemini" to Rate(1.5, 7.5),
+        "nano" to Rate(0.10, 0.50), "luna" to Rate(0.10, 0.50), "mini" to Rate(0.50, 2.50),
+        "astra" to Rate(8.0, 40.0), "pro" to Rate(8.0, 40.0),
+    )
+    private val other = Rate(2.0, 10.0)
+
+    fun rate(model: String): Rate =
+        models.firstOrNull { it.first == model }?.second
+            ?: if (model.startsWith("claude")) models.first().second else byName.firstOrNull { it.first in model }?.second ?: other
+
+    fun cost(model: String, usage: Usage): Double =
+        cost(model, usage.input, usage.output, usage.cacheRead, usage.cacheWrite, usage.searches)
+
     fun cost(
         model: String,
         inputTokens: Long,
@@ -78,7 +120,7 @@ object Pricing {
         cacheWriteTokens: Long,
         searches: Long,
     ): Double {
-        val rate = models.firstOrNull { it.first == model }?.second ?: models.first().second
+        val rate = rate(model)
         val tokens = inputTokens * rate.input + outputTokens * rate.output +
             cacheReadTokens * rate.input * 0.1 + cacheWriteTokens * rate.input * 1.25
         return tokens / 1_000_000 + searches * WEB_SEARCH_USD

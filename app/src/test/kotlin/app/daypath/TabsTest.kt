@@ -2,7 +2,17 @@ package app.daypath
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
+import app.daypath.ai.Ai
+import app.daypath.ai.Ask
 import app.daypath.ai.Assistant
+import app.daypath.ai.Backend
+import app.daypath.ai.Failure
+import app.daypath.ai.Provider
+import app.daypath.ai.Reply
+import app.daypath.ai.Turn
+import app.daypath.ai.Usage
+import app.daypath.data.Card
+import app.daypath.data.ReadingSet
 import app.daypath.ai.Prompts
 import app.daypath.data.Area
 import app.daypath.data.KeySlot
@@ -45,7 +55,42 @@ class TabsTest {
         val context = Prompts.chatContext(app.store.state.value, System.currentTimeMillis(), Area.MAIN, "skill", emptyList())
         assertTrue(context.contains("keys: Bag"))
         assertTrue(context.contains("Shopping: Milk"))
-        assertEquals(listOf("update_profile", "add_todo", "complete_todo", "remember_place", "log_tracker", "hand_over"), Assistant.tools(Area.MAIN).map { it.name() })
+        assertEquals(listOf("update_profile", "add_todo", "complete_todo", "remember_place", "log_tracker", "hand_over"), Assistant.tools(Area.MAIN).map { it.name })
+    }
+
+    @Test
+    fun aRejectedKeyIsPausedAndTheNextCompanyAnswers() {
+        class Fake(val fail: Failure.Kind?) : Backend {
+            val asked = ArrayList<String>()
+            override fun models(key: String) = listOf("gemini-4-pro")
+            override fun send(key: String, model: String, ask: Ask): Reply {
+                asked += model
+                fail?.let { throw Failure(it, "no") }
+                return Reply("hello", emptyList(), null, Usage(input = 1_000_000))
+            }
+        }
+        val claude = Fake(Failure.Kind.BAD_KEY)
+        val gemini = Fake(null)
+        app.store.update { it.copy(keys = listOf(KeySlot("c", "Personal"), KeySlot("g", "Gemini 1", provider = "gemini")), profile = it.profile.copy(model = "claude-opus-5-5")) }
+        val ai = Ai(app.store, { "secret" }, mapOf(Provider.CLAUDE to claude, Provider.GEMINI to gemini, Provider.OPENAI to Fake(null)))
+        val reply = kotlinx.coroutines.runBlocking { ai.send("chat", Ask("s", listOf(Turn.User("hi")))) }
+        assertEquals("hello", reply.text)
+        assertEquals(listOf("claude-opus-5-5"), claude.asked)
+        assertEquals(listOf("gemini-4-pro"), gemini.asked)
+        val keys = app.store.state.value.keys
+        assertTrue(keys[0].blockedWhy.contains("Claude rejected"))
+        assertEquals(listOf("gemini-4-pro"), keys[1].models)
+        assertEquals(1.5, keys[1].spentUsd, 1e-9)
+    }
+
+    @Test
+    fun aQuestionFromACardLandsInTheReadingThread() {
+        val card = Card("c1", "Why rerankers are slow", "A cross-encoder reads both.", "Judge each stage.")
+        val set = ReadingSet("s1", 1, "AI", "Rerankers", "why", listOf(card), 1)
+        app.actions.askAboutCard(set, card, "what is a cross-encoder?")
+        assertEquals("On \"Why rerankers are slow\": what is a cross-encoder?", app.store.messages(Area.READ).single().text)
+        app.actions.setModel("gemini-4-pro")
+        assertEquals("gemini-4-pro", app.store.state.value.profile.model)
     }
 
     @Test

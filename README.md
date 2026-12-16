@@ -1,6 +1,7 @@
 # Daypath
 
-A private Android app for one person. Claude plans three things, each from what you
+A private Android app for one person. A model of your choice, from Claude, Gemini or
+ChatGPT, plans three things, each from what you
 did last time, and answers anything else you ask.
 
 | Tab | What you get |
@@ -17,12 +18,15 @@ Every message box has a microphone. What you say is written into the box for you
 send, so "add milk to shopping" or "where are my keys?" works from any chat. It uses the phone's own speech
 recognition.
 
+While reading, the box under each card takes a question about that card. It is answered
+in the Read thread, which is told which card you had open.
+
 A home screen widget shows what is next in reading, training and jobs.
 
 ## What it looks like
 
 <table>
-<tr><td width="25%" valign="top"><img src="docs/screens/home.png" alt="Home screen with a Read, Train and Jobs card"><br><b>Home</b><br>What is next in each area. To do, Tracker and Settings open from the top.</td><td width="25%" valign="top"><img src="docs/screens/read.png" alt="A shelf of reading sets with To read, Saved and Finished tabs"><br><b>Read shelf</b><br>Sets to pick from. Bookmark one to keep it; finished sets move to their own tab.</td><td width="25%" valign="top"><img src="docs/screens/set.png" alt="The opening page of one reading set"><br><b>A set</b><br>What the set covers and its cards, before you start.</td><td width="25%" valign="top"><img src="docs/screens/reader.png" alt="One idea card with a picture, a title and a short text"><br><b>A card</b><br>One idea at a time. Keep it, or mark it unclear to see it again.</td></tr>
+<tr><td width="25%" valign="top"><img src="docs/screens/home.png" alt="Home screen with a Read, Train and Jobs card"><br><b>Home</b><br>What is next in each area. To do, Tracker and Settings open from the top.</td><td width="25%" valign="top"><img src="docs/screens/read.png" alt="A shelf of reading sets with To read, Saved and Finished tabs"><br><b>Read shelf</b><br>Sets to pick from. Bookmark one to keep it; finished sets move to their own tab.</td><td width="25%" valign="top"><img src="docs/screens/set.png" alt="The opening page of one reading set"><br><b>A set</b><br>What the set covers and its cards, before you start.</td><td width="25%" valign="top"><img src="docs/screens/reader.png" alt="One idea card with a picture, a title and a short text"><br><b>A card</b><br>One idea at a time. Ask about it in the box, keep it, or mark it unclear.</td></tr>
 <tr><td width="25%" valign="top"><img src="docs/screens/train.png" alt="A gym session with photos of the current exercise"><br><b>Train</b><br>The next session, one exercise at a time, with start and finish photos.</td><td width="25%" valign="top"><img src="docs/screens/jobs.png" alt="Two job openings with open, save, applied and delete buttons"><br><b>Jobs</b><br>Recent contract openings. Save, mark applied, or delete.</td><td width="25%" valign="top"><img src="docs/screens/chats.png" alt="A list of four chats: main, Read, Train and Jobs"><br><b>Chat</b><br>A main chat for anything and a thread for each area.</td><td width="25%" valign="top"><img src="docs/screens/thread.png" alt="A chat where a gym question is handed to the Train thread"><br><b>A thread</b><br>A gym question in the main chat is handed to Train.</td></tr>
 <tr><td width="25%" valign="top"><img src="docs/screens/todos.png" alt="Two to-do lists with open and done items"><br><b>To do</b><br>Named lists. Add by typing, speaking or asking in chat.</td><td width="25%" valign="top"><img src="docs/screens/tracker.png" alt="Where things are kept, and logs for water and weight"><br><b>Tracker</b><br>Where you put things, and simple logs.</td><td width="25%" valign="top"><img src="docs/screens/home-dark.png" alt="The Home screen in the dark theme"><br><b>Dark theme</b><br>Follows the phone, or set it in Settings.</td></tr>
 </table>
@@ -54,7 +58,8 @@ named `latest`.
 
 1. On the phone, open the repository's Releases page and download `daypath.apk`.
 2. Open the file and allow installation from the browser when Android asks.
-3. Open the app and paste a Claude API key (create keys at https://platform.claude.com).
+3. Open the app and paste an API key from Claude (platform.claude.com), Gemini
+   (aistudio.google.com) or OpenAI (platform.openai.com).
    The first reading set, gym session and job search start by themselves.
 4. Long-press the home screen, choose Widgets, and add Daypath.
 
@@ -84,13 +89,27 @@ In the repository's Settings, under Secrets and variables, Actions, add `KEYSTOR
 - If the API rejects a key, reports it out of credit, or rate-limits it, the app moves to
   the next key by itself and says why in Settings.
 - A total monthly limit (600 USD by default) stops all requests when reached.
-- Spend figures are estimates from list prices and token counts. The Claude Console has
-  the actual bill, and a hard spend limit set there is the real backstop.
+- Spend figures are estimates from list prices and token counts, and rougher for Gemini
+  and OpenAI models. Each company's console has the actual bill, and a hard spend limit
+  set there is the real backstop.
 - Settings shows each saved key in full and lets you replace it.
 - Keys are encrypted with the Android Keystore, kept out of backups, and sent only to the
-  Claude API. There is no server; the app talks to the API directly from the phone.
+  company each one belongs to. There is no server; the app talks to the APIs directly from
+  the phone.
 
-The model is Claude Opus 5.5.
+### Choosing the model
+
+Keys from Claude, Gemini and OpenAI can sit side by side. The chip above every message
+box shows the model in use; tap it to pick another. The list holds Claude's models and
+whatever each Gemini or OpenAI key reports it can use. The choice applies to the whole
+app: chat, reading sets, gym sessions and the job search.
+
+Requests go to the first usable key of the chosen model's company. When that company has
+no usable key left, the next company's best model takes over. The app starts on Claude
+Opus 5.5 when the first key is a Claude key.
+
+With a Gemini key, web search runs as separate Google Search requests, and the app
+follows Google's redirect links to the real page address before saving a job.
 
 ## Where things are kept
 
@@ -113,14 +132,14 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 | Path | What is there |
 |---|---|
-| `app/src/main/kotlin/app/daypath/ai` | Claude client, key failover, prompts, planners, the chat assistant |
+| `app/src/main/kotlin/app/daypath/ai` | Claude, Gemini and OpenAI clients, key failover, prompts, planners, the chat assistant |
 | `app/src/main/kotlin/app/daypath/data` | State model, SQLite database, picture sources, encrypted key storage |
 | `app/src/main/kotlin/app/daypath/ui` | Theme, icons and Compose screens |
 | `app/src/main/assets/skills` | The instructions each part of the assistant works from |
 | `app/src/main/assets/exercises.tsv` | Exercises that have photos, for the coach to pick from |
 | `app/src/main/kotlin/app/daypath/widget` | Home screen widget |
 | `app/src/main/kotlin/app/daypath/work` | Twice-daily background refresh |
-| `app/src/main/assets/style_rules.txt` | Writing rules sent to Claude and used by the checker |
+| `app/src/main/assets/style_rules.txt` | Writing rules sent to the model and used by the checker |
 | `tools/ai_tells.py` | Checker for machine-made text and design |
 | `.claude/skills/ai-tells-check` | The skill Claude Code runs before each commit |
 

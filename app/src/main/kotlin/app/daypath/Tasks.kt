@@ -16,7 +16,7 @@ data class Run(val steps: List<String>, val startedAt: Long) {
     val current: String get() = steps.lastOrNull().orEmpty()
 }
 
-/** Runs requests to Claude outside any screen, so leaving a screen does not cancel them,
+/** Runs requests to the models outside any screen, so leaving a screen does not cancel them,
  *  and tells the screens what is running, at which step, and what failed. */
 object Tasks {
     const val READING = "reading"

@@ -2,7 +2,7 @@ package app.daypath
 
 import android.app.Application
 import app.daypath.ai.Assistant
-import app.daypath.ai.Claude
+import app.daypath.ai.Ai
 import app.daypath.ai.Planner
 import app.daypath.data.Catalogue
 import app.daypath.data.Pictures
@@ -20,8 +20,9 @@ class App : Application(), SingletonImageLoader.Factory {
     val store: Store by lazy { Store.get(this) }
     val secrets: Secrets by lazy { Secrets(this) }
     val catalogue: Catalogue by lazy { Catalogue(this) }
-    val planner: Planner by lazy { Planner(this, store, Claude(store, secrets), catalogue) }
-    val assistant: Assistant by lazy { Assistant(store, Claude(store, secrets), planner, actions) }
+    val ai: Ai by lazy { Ai(store, secrets::get) }
+    val planner: Planner by lazy { Planner(this, store, ai, catalogue) }
+    val assistant: Assistant by lazy { Assistant(store, ai, planner, actions) }
     val actions: Actions by lazy { Actions(this) }
 
     override fun onCreate() {

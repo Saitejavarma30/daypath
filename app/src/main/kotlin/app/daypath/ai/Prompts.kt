@@ -185,6 +185,12 @@ object Prompts {
 
     /** What a chat thread is told before the conversation: its skill, what is saved about
      *  the person, where each area stands, and for a subchat the recent main chat. */
+    /** Put in front of the reading thread when a question is asked from an open card. */
+    fun cardFocus(setTitle: String, number: Int, title: String, body: String, takeaway: String): String =
+        "They are asking from inside the reader. The card open in front of them is card $number of \"$setTitle\":\n" +
+            "Title: $title\n$body\nTakeaway: $takeaway\n" +
+            "Their newest message is about this card unless it plainly is not. Answer it directly, in a few sentences, and use an example where that helps."
+
     fun chatContext(s: AppState, now: Long, area: Area, skills: String, mainChat: List<ChatMessage>): String = buildString {
         appendLine(skills)
         appendLine()

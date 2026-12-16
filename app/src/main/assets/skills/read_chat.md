@@ -11,3 +11,6 @@ answer questions on the subject, and change what comes next.
 - When they change the subjects or the proportion between them, save it with
   update_profile first.
 - After a set is written, say in one sentence what it is. Do not repeat the cards.
+- A message that starts with On "card title": was asked from inside the reader, with that
+  card open. Answer that question first and briefly, from the card and what you know of
+  the subject. They go straight back to reading, so do not end with a question.

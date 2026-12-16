@@ -11,7 +11,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** API keys, encrypted with a key held in the Android Keystore. They never leave the phone
- *  except in requests to the Claude API, and are excluded from backups. */
+ *  except in requests to the API they belong to, and are excluded from backups. */
 class Secrets(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("secrets", Context.MODE_PRIVATE)
 

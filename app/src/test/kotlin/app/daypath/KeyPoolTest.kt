@@ -3,6 +3,8 @@ package app.daypath
 import app.daypath.ai.KeyPool
 import app.daypath.ai.Planner
 import app.daypath.ai.Pricing
+import app.daypath.ai.Provider
+import app.daypath.data.Profile
 import app.daypath.data.AppState
 import app.daypath.data.Job
 import app.daypath.data.JobStatus
@@ -20,6 +22,34 @@ class KeyPoolTest {
 
     private fun key(id: String, spent: Double = 0.0, limit: Double = 200.0, blockedUntil: Long = 0, m: String = month) =
         KeySlot(id, id, limit, m, spent, blockedUntil, if (blockedUntil > 0) "blocked" else "")
+
+    @Test
+    fun theChosenModelDecidesWhichCompanysKeyIsUsed() {
+        val gemini = KeySlot("g", "g", provider = "gemini", models = listOf("gemini-4-pro", "gemini-3.8-flash"))
+        val openai = KeySlot("o", "o", provider = "openai", models = listOf("gpt-6-astra"))
+        val keys = listOf(key("a"), gemini, openai)
+        fun state(model: String, k: List<KeySlot> = keys) = AppState(keys = k, profile = Profile(model = model))
+        assertEquals("a", KeyPool.next(state("claude-opus-5-5"), now)!!.id)
+        assertEquals("g", KeyPool.next(state("gemini-3.8-flash"), now)!!.id)
+        assertEquals("gemini-3.8-flash", KeyPool.modelFor(state("gemini-3.8-flash"), gemini))
+        assertEquals("o", KeyPool.next(state("gpt-6-astra"), now)!!.id)
+        // With the chosen company's key used up, the next company's best model takes over.
+        val spent = listOf(key("a", 200.0), gemini)
+        assertEquals("g", KeyPool.next(state("claude-opus-5-5", spent), now)!!.id)
+        assertEquals("gemini-4-pro", KeyPool.modelFor(state("claude-opus-5-5", spent), gemini))
+        assertEquals(listOf(Provider.CLAUDE, Provider.GEMINI, Provider.OPENAI), KeyPool.choices(state("x")).map { it.first })
+        assertEquals(listOf(Provider.GEMINI), KeyPool.choices(state("x", listOf(gemini))).map { it.first })
+    }
+
+    @Test
+    fun aPastedKeySaysWhoseItIs() {
+        assertEquals(Provider.CLAUDE, Provider.ofKey("sk-ant-api03-abc"))
+        assertEquals(Provider.OPENAI, Provider.ofKey(" sk-proj-abc"))
+        assertEquals(Provider.GEMINI, Provider.ofKey("AIzaSyAbc"))
+        assertEquals(null, Provider.ofKey("something else"))
+        assertEquals(Pricing.Rate(0.75, 3.75), Pricing.rate("gemini-3.8-flash"))
+        assertEquals(Pricing.Rate(4.0, 20.0), Pricing.rate("claude-opus-5-5"))
+    }
 
     @Test
     fun firstKeyIsUsedWhileItHasBudget() {

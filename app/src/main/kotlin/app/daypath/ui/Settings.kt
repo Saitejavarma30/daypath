@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
+import app.daypath.ai.Provider
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -53,21 +54,25 @@ fun SetupKeyScreen(v: View) {
     var key by rememberSaveable { mutableStateOf("") }
     var limit by rememberSaveable { mutableStateOf("200") }
     val clipboard = LocalClipboardManager.current
-    val valid = key.trim().startsWith("sk-ant-") && key.trim().length > 20
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    val provider = Provider.of(picked ?: Provider.ofKey(key)?.id ?: Provider.CLAUDE.id)
+    val valid = key.trim().length > 20
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Gap(56.dp)
             Icon(Icons.mark(colors.ink, colors.train.main), null, Modifier.size(48.dp), Color.Unspecified)
             Gap(20.dp)
-            T("Add your Claude key", Type.display)
+            T("Add your first key", Type.display)
             Gap(16.dp)
-            T("Daypath writes your reading sets, plans your sessions and searches for jobs with your own Anthropic API key. It stays on this phone.", Type.bodyL, colors.ink2)
+            T("Daypath writes your reading sets, plans your sessions and searches for jobs with your own API key from Claude, Gemini or ChatGPT. It stays on this phone.", Type.bodyL, colors.ink2)
             Gap(28.dp)
             T("API key", Type.label, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-            Field(key, { key = it }, "sk-ant-api03-...", Modifier.fillMaxWidth(), style = Type.mono, keyboard = keyKeys) {
+            Field(key, { key = it }, "Paste the key", Modifier.fillMaxWidth(), style = Type.mono, keyboard = keyKeys) {
                 IconBtn(Icons.paste, "Paste") { clipboard.getText()?.text?.let { key = it.trim() } }
             }
-            if (key.isNotBlank() && !valid) T("Anthropic keys start with sk-ant-", Type.small, colors.error, Modifier.padding(start = 4.dp, top = 8.dp))
+            Gap(10.dp)
+            ProviderChoice(provider) { picked = it.id }
+            T("Keys are made at ${provider.keysPage}.", Type.small, colors.ink3, Modifier.padding(start = 4.dp, top = 8.dp))
             Gap(20.dp)
             T("Monthly limit for this key", Type.label, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
             Field(limit, { limit = it }, "200", Modifier.fillMaxWidth(), prefix = "$", keyboard = moneyKeys)
@@ -75,7 +80,7 @@ fun SetupKeyScreen(v: View) {
             Gap(20.dp)
             T("After this there is nothing to set up. Reading starts on AI and photography, training on a machine-based plan for VO2 max, and a first job search runs. Change any of it by telling the chat.", Type.body, colors.ink2)
         }
-        Filled("Continue", colors.ink, { v.act.addKey("", key, limit.toDoubleOrNull() ?: 200.0) }, Modifier.fillMaxWidth(), ink = colors.onInk, enabled = valid, height = 56.dp)
+        Filled("Continue", colors.ink, { v.act.addKey("", key, limit.toDoubleOrNull() ?: 200.0, provider) }, Modifier.fillMaxWidth(), ink = colors.onInk, enabled = valid, height = 56.dp)
         T("You can add more keys later.", Type.small, colors.ink3, Modifier.fillMaxWidth().padding(vertical = 14.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
@@ -151,8 +156,8 @@ fun SettingsScreen(v: View) {
             Gap(24.dp)
         }
     }
-    if (adding) KeyDialog("Add a key", "Add key", showLabel = true, onClose = { adding = false }) { label, key, limit ->
-        v.act.addKey(label, key, limit)
+    if (adding) KeyDialog("Add a key", "Add key", showLabel = true, onClose = { adding = false }) { label, key, limit, provider ->
+        v.act.addKey(label, key, limit, provider)
         adding = false
     }
     if (editingCap) AmountDialog("Total monthly cap", v.s.totalLimitUsd, { editingCap = false }) {
@@ -190,6 +195,8 @@ private fun KeyCard(v: View, index: Int, key: KeySlot, now: Long, inUse: Boolean
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("${index + 1}", Type.mono, colors.ink3, Modifier.width(24.dp))
             T(key.label, Type.title, maxLines = 1)
+            Gap(6.dp)
+            T(Provider.of(key.provider).title, Type.small, colors.ink3)
             Gap(8.dp)
             when {
                 blocked -> StatusChip(Status.FAILED, colors.jobs, "Paused")
@@ -222,7 +229,7 @@ private fun KeyCard(v: View, index: Int, key: KeySlot, now: Long, inUse: Boolean
         }
         if (blocked) T(key.blockedWhy.replaceFirstChar { it.uppercase() } + ".", Type.small, colors.error, Modifier.padding(start = 24.dp, top = 6.dp))
     }
-    if (replacing) KeyDialog("Replace ${key.label}", "Save", showLabel = false, onClose = { replacing = false }) { _, text, _ ->
+    if (replacing) KeyDialog("Replace ${key.label}", "Save", showLabel = false, onClose = { replacing = false }) { _, text, _, _ ->
         v.act.replaceKey(key.id, text)
         replacing = false
     }
@@ -244,7 +251,8 @@ private fun Sheet(title: String, onClose: () -> Unit, content: @Composable () ->
 }
 
 @Composable
-private fun KeyDialog(title: String, confirm: String, showLabel: Boolean, onClose: () -> Unit, onSave: (String, String, Double) -> Unit) {
+private fun KeyDialog(title: String, confirm: String, showLabel: Boolean, onClose: () -> Unit, onSave: (String, String, Double, Provider) -> Unit) {
+    var picked by remember { mutableStateOf<Provider?>(null) }
     var label by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
     var limit by remember { mutableStateOf("200") }
@@ -254,10 +262,13 @@ private fun KeyDialog(title: String, confirm: String, showLabel: Boolean, onClos
             Field(label, { label = it }, "Name, for example Work", Modifier.fillMaxWidth())
             Gap(10.dp)
         }
-        Field(key, { key = it }, "sk-ant-api03-...", Modifier.fillMaxWidth(), style = Type.mono, keyboard = keyKeys) {
+        Field(key, { key = it }, "Paste the key", Modifier.fillMaxWidth(), style = Type.mono, keyboard = keyKeys) {
             IconBtn(Icons.paste, "Paste") { clipboard.getText()?.text?.let { key = it.trim() } }
         }
+        val provider = picked ?: Provider.ofKey(key) ?: Provider.CLAUDE
         if (showLabel) {
+            Gap(10.dp)
+            ProviderChoice(provider) { picked = it }
             Gap(10.dp)
             Field(limit, { limit = it }, "Monthly limit", Modifier.fillMaxWidth(), prefix = "$", keyboard = moneyKeys)
         }
@@ -266,7 +277,18 @@ private fun KeyDialog(title: String, confirm: String, showLabel: Boolean, onClos
             Fill()
             Plain("Cancel", colors.ink2, onClose)
             Gap(8.dp)
-            Filled(confirm, colors.ink, { onSave(label, key, limit.toDoubleOrNull() ?: 200.0) }, ink = colors.onInk, enabled = key.trim().length > 20)
+            Filled(confirm, colors.ink, { onSave(label, key, limit.toDoubleOrNull() ?: 200.0, provider) }, ink = colors.onInk, enabled = key.trim().length > 20)
+        }
+    }
+}
+
+/** Whose key it is. The app reads this off the key where it can; this is for when it cannot. */
+@Composable
+private fun ProviderChoice(selected: Provider, onSelect: (Provider) -> Unit) {
+    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+        Provider.entries.forEach { provider ->
+            if (provider == selected) Filled(provider.title, colors.ink, {}, Modifier.weight(1f), ink = colors.onInk, height = 40.dp)
+            else Outlined(provider.title, { onSelect(provider) }, Modifier.weight(1f), height = 40.dp)
         }
     }
 }

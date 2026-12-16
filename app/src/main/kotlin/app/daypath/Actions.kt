@@ -1,10 +1,17 @@
 package app.daypath
 
 import app.daypath.ai.KeyPool
+import app.daypath.ai.Prompts
+import app.daypath.ai.Provider
+import app.daypath.data.Card
+import app.daypath.data.ReadingSet
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import app.daypath.ai.Planner
 import app.daypath.data.AppState
 import app.daypath.data.Area
-import app.daypath.data.Card
 import app.daypath.data.Exercise
 import app.daypath.data.JobStatus
 import app.daypath.data.KeySlot
@@ -18,7 +25,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import java.util.UUID
 
-/** Everything the screens can do. State changes go through the store; requests to Claude
+/** Everything the screens can do. State changes go through the store; requests to the models
  *  go through [Tasks] so they outlive the screen. */
 class Actions(private val app: App) {
     private val store get() = app.store
@@ -172,15 +179,42 @@ class Actions(private val app: App) {
     fun ask(area: Area, text: String) {
         val message = text.trim()
         if (message.isEmpty()) return
+        focus = ""
         store.say(area, fromUser = true, text = message)
         answer(area)
+    }
+
+    /** What the reading thread is told about the card a question came from. It lasts
+     *  until the next question that is typed in a thread. */
+    private var focus = ""
+
+    /** A question asked from an open card. It goes to the reading thread, which is told
+     *  which card it is about. */
+    fun askAboutCard(set: ReadingSet, card: Card, text: String) {
+        val message = text.trim()
+        if (message.isEmpty()) return
+        focus = Prompts.cardFocus(set.title, set.cards.indexOf(card) + 1, card.title, card.body, card.takeaway)
+        store.say(Area.READ, fromUser = true, text = "On \"${card.title}\": $message")
+        answer(Area.READ)
+    }
+
+    /** The model used for everything from now on. */
+    fun setModel(model: String) = store.update { it.copy(profile = it.profile.copy(model = model)) }
+
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Loads the model lists of keys that do not have one yet. */
+    fun loadModelLists() {
+        store.state.value.keys.filter { it.provider != Provider.CLAUDE.id && it.models.isEmpty() }.forEach { key ->
+            background.launch { app.ai.refreshModels(key.id) }
+        }
     }
 
     /** Answers the newest message of a thread. Also used to retry after a failure. */
     fun answer(area: Area) {
         val name = Tasks.chat(area.id)
         Tasks.run(name, "Reading your message") {
-            val moved = app.assistant.answer(area) { Tasks.step(name, it) } ?: return@run
+            val moved = app.assistant.answer(area, if (area == Area.READ) focus else "") { Tasks.step(name, it) } ?: return@run
             val question = store.messages(area).lastOrNull { it.fromUser }?.text ?: return@run
             store.say(moved, fromUser = true, text = question)
             _moves.tryEmit(moved)
@@ -192,12 +226,19 @@ class Actions(private val app: App) {
 
     // Keys and limits
 
-    fun addKey(label: String, secret: String, limitUsd: Double) {
+    fun addKey(label: String, secret: String, limitUsd: Double, provider: Provider = Provider.ofKey(secret) ?: Provider.CLAUDE) {
         val id = UUID.randomUUID().toString()
         app.secrets.put(id, secret.trim())
         store.update { s ->
-            val name = label.trim().ifEmpty { "Key ${s.keys.size + 1}" }
-            s.copy(keys = s.keys + KeySlot(id, name, limitUsd))
+            val name = label.trim().ifEmpty { "${provider.title} ${s.keys.count { it.provider == provider.id } + 1}" }
+            // The first key decides the model; after that the choice is the owner's.
+            val profile = if (s.keys.isEmpty() && provider != Provider.CLAUDE) s.profile.copy(model = provider.id) else s.profile
+            s.copy(keys = s.keys + KeySlot(id, name, limitUsd, provider = provider.id), profile = profile)
+        }
+        if (provider != Provider.CLAUDE) background.launch {
+            val models = app.ai.refreshModels(id)
+            // A first key from another company starts with that company's best model.
+            store.update { s -> if (s.profile.model == provider.id && models.isNotEmpty()) s.copy(profile = s.profile.copy(model = models.first())) else s }
         }
         Tasks.clearError(Tasks.READING)
         Tasks.clearError(Tasks.WORKOUT)
@@ -211,6 +252,7 @@ class Actions(private val app: App) {
     fun replaceKey(id: String, secret: String) {
         app.secrets.put(id, secret.trim())
         unblockKey(id)
+        background.launch { app.ai.refreshModels(id) }
     }
 
     fun removeKey(id: String) {

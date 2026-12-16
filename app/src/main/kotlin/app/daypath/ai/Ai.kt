@@ -5,10 +5,14 @@ import app.daypath.data.Store
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-class AssistantError(message: String) : Exception(message)
+open class AssistantError(message: String) : Exception(message)
 
-/** Sends a request with the chosen model, moving to the next key when one runs out and
- *  to another company's key when the chosen one has none left. */
+/** The chosen company has no key left, and a key from another company could do the work.
+ *  The app asks before it uses that one. */
+class NeedsOtherCompany(message: String, val keyId: String, val keyLabel: String) : AssistantError(message)
+
+/** Sends a request with the chosen model, moving to the next key of the same company when
+ *  one runs out. It never moves to another company's key by itself. */
 class Ai(
     private val store: Store,
     /** Reads a saved key by its id. */
@@ -24,7 +28,10 @@ class Ai(
         while (result == null) {
             val now = System.currentTimeMillis()
             val state = store.state.value
-            val slot = KeyPool.next(state, now) ?: throw AssistantError(KeyPool.whyNoneUsable(state, now))
+            val slot = KeyPool.next(state, now) ?: throw (
+                KeyPool.backup(state, now)?.let { NeedsOtherCompany(KeyPool.whyNoneUsable(state, now), it.id, it.label) }
+                    ?: AssistantError(KeyPool.whyNoneUsable(state, now))
+                )
             val provider = Provider.of(slot.provider)
             val backend = backends.getValue(provider)
             val secret = secretOf(slot.id)

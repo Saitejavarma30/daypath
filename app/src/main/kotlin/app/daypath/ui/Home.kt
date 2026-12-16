@@ -31,20 +31,24 @@ import app.daypath.data.Pictures
 fun HomeScreen(v: View) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.mark(colors.ink, colors.train.main), null, Modifier.size(24.dp), Color.Unspecified)
-            Gap(8.dp)
-            T("Daypath", Type.title, modifier = Modifier.weight(1f))
+            Presence(PresenceState.Idle, Area.MAIN, 32.dp)
+            Gap(10.dp)
+            T("Daypath", Type.titleL, modifier = Modifier.weight(1f))
             val open = v.s.todos.count { !it.done }
             Box {
                 IconBtn(Icons.todo, if (open == 0) "To do" else "To do, $open open") { v.nav.go(Route.Todos) }
                 // A dot says there is something open, without a number to read.
                 if (open > 0) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 8.dp).size(8.dp).clip(CircleShape).background(colors.train.main))
             }
-            IconBtn(Icons.location, "Tracker") { v.nav.go(Route.Tracker) }
+            IconBtn(Icons.tracker, "Tracker") { v.nav.go(Route.Tracker) }
             IconBtn(Icons.settings, "Settings") { v.nav.go(Route.Settings) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            T("Up next", Type.display, modifier = Modifier.padding(start = 4.dp, bottom = 16.dp))
+            T("Up next", Type.display, modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 14.dp))
+            if (!rememberOnline()) {
+                OfflineNote("You're offline. What is ready still works. New sets, sessions and searches wait until you are back.")
+                Gap(12.dp)
+            }
             ReadBlock(v)
             Gap(12.dp)
             TrainBlock(v)
@@ -58,12 +62,12 @@ fun HomeScreen(v: View) {
 @Composable
 private fun BlockHead(area: Area, status: Status) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        AreaTile(area)
-        Gap(10.dp)
+        AreaDot(area)
+        Gap(8.dp)
         T(area.title, Type.label, modifier = Modifier.weight(1f))
-        StatusChip(status, colors.tone(area))
+        StatusChip(status, colors.tone(area), area = area)
     }
-    Gap(12.dp)
+    Gap(10.dp)
 }
 
 /** The working and failed halves are the same for all three areas. Returns true when it drew one. */
@@ -75,20 +79,20 @@ private fun WorkingOrFailed(v: View, area: Area, task: String, working: String, 
     if (run != null && !hasContent) {
         BlockHead(area, Status.WORKING)
         T(working, Type.title)
-        Gap(10.dp)
-        Bar(null, tone.main)
-        Gap(10.dp)
-        T(run.current + ". You can close the app.", Type.small, colors.ink3)
+        Gap(4.dp)
+        Steps(null, run, tone, area, footer = "You can close the app. This carries on.")
         return true
     }
     if (error != null && !hasContent) {
         BlockHead(area, Status.FAILED)
         T(failed, Type.title)
         Gap(4.dp)
-        T(error, Type.small, colors.ink2)
+        val backup = v.backups[task]
+        T(error + if (backup != null) " \"${backup.second}\" is from another company. It is used only if you say so." else "", Type.small, colors.ink2)
         Gap(12.dp)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Tonal("Retry", Tone(colors.error, colors.errorSoft, colors.onErrorSoft), retry, icon = Icons.retry)
+            if (backup != null) Filled("Retry with ${backup.second}", colors.ink, { v.act.retryWith(task, backup.first) }, ink = colors.onInk, icon = Icons.retry)
+            else Tonal("Retry", Tone(colors.error, colors.errorSoft, colors.onErrorSoft), retry, icon = Icons.retry)
             Gap(8.dp)
             Plain("Check keys", colors.error, { v.nav.go(Route.Settings) })
         }
@@ -105,16 +109,16 @@ private fun ReadBlock(v: View) = Block {
         BlockHead(Area.READ, Status.NOTHING)
         T("Nothing on the shelf", Type.title)
         Gap(12.dp)
-        Filled("Write ${AppState.SHELF_SIZE} sets", colors.read.main, { v.act.fillShelf() })
+        Filled("Write ${AppState.SHELF_SIZE} sets", colors.ink, { v.act.fillShelf() }, ink = colors.onInk)
         return@Block
     }
     val set = shelf.firstOrNull { it.started } ?: shelf.first()
     BlockHead(Area.READ, if (v.running[Tasks.READING] != null) Status.WORKING else Status.READY)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            T("${shelf.size} sets to pick from · ${set.topic}", Type.small, colors.ink3, maxLines = 1)
+            T("${shelf.size} sets on your shelf · ${set.cards.size} cards · ${set.minutes} min", Type.small, colors.ink2, maxLines = 1)
             Gap(2.dp)
-            T(set.title, Type.headline.copy(fontSize = Type.listSerif.fontSize * 1.2f, lineHeight = Type.listSerif.lineHeight * 1.15f), maxLines = 3)
+            T(set.title, Type.headline.copy(fontSize = Type.listSerif.fontSize * 1.15f), maxLines = 3)
         }
         val picture = set.cards.firstOrNull { it.image.isNotEmpty() }?.image.orEmpty()
         if (picture.isNotEmpty()) {
@@ -124,9 +128,9 @@ private fun ReadBlock(v: View) = Block {
     }
     Gap(12.dp)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Filled(if (set.started) "Continue set" else "Start this set", colors.read.main, { v.nav.tab(1); v.nav.go(Route.Reader(set.id)) })
+        Filled(if (set.started) "Continue at card ${set.cards.indexOfFirst { !it.seen }.coerceAtLeast(0) + 1}" else "Start this set", colors.ink, { v.nav.tab(1); v.nav.go(Route.Reader(set.id)) }, ink = colors.onInk)
         Gap(8.dp)
-        Plain("See all ${shelf.size}", colors.read.main, { v.nav.tab(1) })
+        Plain("See all ${shelf.size}", colors.ink, { v.nav.tab(1) })
     }
 }
 
@@ -148,7 +152,7 @@ private fun TrainBlock(v: View) = Block {
             T("Session ${w.number} · ${w.name}", Type.title, maxLines = 2)
             Gap(2.dp)
             val length = if (w.minutes > 0) " · about ${w.minutes} min" else ""
-            T(if (w.doneCount > 0) "${w.doneCount} of ${w.exercises.size} done$length" else "${w.exercises.size} blocks$length", Type.small, colors.ink3)
+            T(if (w.doneCount > 0) "${w.doneCount} of ${w.exercises.size} done$length" else "${w.exercises.size} blocks$length", Type.small, colors.ink2)
         }
         val photo = w.exercises.firstOrNull { !it.done && it.photo.isNotEmpty() }?.photo.orEmpty()
         if (photo.isNotEmpty()) {
@@ -182,7 +186,7 @@ private fun JobsBlock(v: View) = Block {
         Gap(10.dp)
         Bar(null, colors.jobs.main)
         Gap(8.dp)
-        T(run.current + ". The current list stays until the new one is ready.", Type.small, colors.ink3)
+        T(run.current + ". The current list stays until the new one is ready.", Type.small, colors.ink2)
     }
     Gap(12.dp)
     Tonal("See ${new.size} new", colors.jobs, { v.nav.tab(3) })

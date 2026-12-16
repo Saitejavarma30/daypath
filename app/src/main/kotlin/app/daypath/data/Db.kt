@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** The app's one database file, daypath.db. Everything except the API key secrets is here. */
-class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(context, name, null, 4) {
+class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(context, name, null, 5) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -43,6 +43,17 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
             "CREATE INDEX messages_by_area ON messages (area, id)",
         ).forEach(db::execSQL)
         createLists(db)
+        createDailies(db)
+    }
+
+    /** The daily items of the Tracker page, added in version 5. */
+    private fun createDailies(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE dailies (id TEXT PRIMARY KEY, position INTEGER NOT NULL, name TEXT NOT NULL, goal INTEGER NOT NULL, unit TEXT NOT NULL, auto TEXT NOT NULL, created_at INTEGER NOT NULL, marks TEXT NOT NULL)")
+        Daily.starters().forEachIndexed { i, d -> insertDaily(db, i, d) }
+    }
+
+    private fun insertDaily(db: SQLiteDatabase, position: Int, d: Daily) {
+        db.insert("dailies", null, values("id" to d.id, "position" to position, "name" to d.name, "goal" to d.goal, "unit" to d.unit, "auto" to d.auto, "created_at" to d.createdAt, "marks" to d.marks.entries.joinToString(",") { "${it.key}:${it.value}" }))
     }
 
     /** Tables for the to-do lists and the tracker, added in version 3. */
@@ -72,6 +83,7 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
             db.execSQL("ALTER TABLE api_keys ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude'")
             db.execSQL("ALTER TABLE api_keys ADD COLUMN models TEXT NOT NULL DEFAULT ''")
         }
+        if (oldVersion < 5) createDailies(db)
     }
 
     // ---- state ----
@@ -124,6 +136,16 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
             todos = db.rows("SELECT id, list, body, created_at, done_at FROM todos ORDER BY created_at, rowid") { Todo(it.getString(0), it.getString(1), it.getString(2), it.getLong(3), it.getLong(4)) },
             places = db.rows("SELECT id, item, place, updated_at FROM places ORDER BY updated_at DESC, rowid") { Place(it.getString(0), it.getString(1), it.getString(2), it.getLong(3)) },
             logs = db.rows("SELECT id, tracker, value, note, at FROM tracker_logs ORDER BY at DESC, rowid") { LogEntry(it.getString(0), it.getString(1), it.getString(2), it.getString(3), it.getLong(4)) },
+            dailies = db.rows("SELECT id, name, goal, unit, auto, created_at, marks FROM dailies ORDER BY position") {
+                val marks = it.getString(6).split(',').mapNotNull { pair ->
+                    val p = pair.split(':')
+                    val day = p.getOrNull(0)?.toLongOrNull()
+                    val count = p.getOrNull(1)?.toIntOrNull()
+                    if (day == null || count == null) null else day to count
+                }.toMap()
+                Daily(it.getString(0), it.getString(1), it.getInt(2), it.getString(3), it.getString(4), it.getLong(5), marks)
+            },
+            jobsRemoved = settings["jobs_removed"]?.toIntOrNull() ?: 0,
         )
     }
 
@@ -133,7 +155,7 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
         db.beginTransaction()
         try {
             if (old == null || old.profile != new.profile || old.lastJobSearchAt != new.lastJobSearchAt ||
-                old.totalLimitUsd != new.totalLimitUsd || old.backgroundRefresh != new.backgroundRefresh || old.theme != new.theme
+                old.totalLimitUsd != new.totalLimitUsd || old.jobsRemoved != new.jobsRemoved || old.backgroundRefresh != new.backgroundRefresh || old.theme != new.theme
             ) {
                 val p = new.profile
                 mapOf(
@@ -145,6 +167,7 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
                     "total_limit_usd" to new.totalLimitUsd.toString(),
                     "background_refresh" to if (new.backgroundRefresh) "1" else "0",
                     "theme" to new.theme,
+                    "jobs_removed" to new.jobsRemoved.toString(),
                 ).forEach { (name, value) ->
                     db.insertWithOnConflict("settings", null, values("name" to name, "value" to value), SQLiteDatabase.CONFLICT_REPLACE)
                 }
@@ -184,6 +207,10 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
             }
             sync(db, "tracker_logs", old?.logs.orEmpty(), new.logs, { it.id }) { x ->
                 db.insert("tracker_logs", null, values("id" to x.id, "tracker" to x.tracker, "value" to x.value, "note" to x.note, "at" to x.at))
+            }
+            if (old?.dailies != new.dailies) {
+                db.delete("dailies", null, null)
+                new.dailies.forEachIndexed { i, d -> insertDaily(db, i, d) }
             }
             db.setTransactionSuccessful()
         } finally {

@@ -26,6 +26,7 @@ import app.daypath.data.Area
 import app.daypath.ui.BottomNav
 import app.daypath.ui.ChatsScreen
 import app.daypath.ui.DaypathTheme
+import app.daypath.ui.GlowBackground
 import app.daypath.ui.HistoryScreen
 import app.daypath.ui.HomeScreen
 import app.daypath.ui.JobsScreen
@@ -45,7 +46,8 @@ sealed interface Route {
     data object Home : Route
     data object Read : Route
     data class SetIntro(val setId: String) : Route
-    data class Reader(val setId: String) : Route
+    /** [answerFrom] opens the reader with the answer sheet up, showing the Read thread after that message id. */
+    data class Reader(val setId: String, val answerFrom: Long? = null) : Route
     data object Library : Route
     data object Train : Route
     data object History : Route
@@ -59,12 +61,22 @@ sealed interface Route {
     /** Index of the bottom tab this screen sits under, or null when the bar is hidden. */
     val tab: Int?
         get() = when (this) {
-            Home, Todos, Tracker -> 0
-            Read, Library, is SetIntro -> 1
+            Home -> 0
+            Read, Library -> 1
             Train, History -> 2
             Jobs -> 3
             Chats -> 4
             else -> null
+        }
+
+    /** The area whose colour the screen takes. */
+    val tint: Area
+        get() = when (this) {
+            Read, Library, is SetIntro, is Reader -> Area.READ
+            Train, History -> Area.TRAIN
+            Jobs -> Area.JOBS
+            is Thread -> area
+            else -> Area.MAIN
         }
 
     companion object {
@@ -100,6 +112,8 @@ class View(
     val nav: Nav,
     val act: Actions,
     val app: App,
+    /** For failed work, a key from another company that could do it: id and label. */
+    val backups: Map<String, Pair<String, String>> = emptyMap(),
 )
 
 class MainActivity : ComponentActivity() {
@@ -142,7 +156,8 @@ fun DaypathApp(app: App, nav: Nav) {
     val state by app.store.state.collectAsStateWithLifecycle()
     val running by Tasks.running.collectAsStateWithLifecycle()
     val errors by Tasks.errors.collectAsStateWithLifecycle()
-    val view = View(state, running, errors, nav, app.actions, app)
+    val backups by Tasks.backups.collectAsStateWithLifecycle()
+    val view = View(state, running, errors, nav, app.actions, app, backups)
 
     BackHandler(enabled = nav.stack.size > 1) { nav.back() }
     // A question handed to another thread takes the screen with it.
@@ -151,6 +166,7 @@ fun DaypathApp(app: App, nav: Nav) {
     }
 
     Surface(Modifier.fillMaxSize(), color = colors.bg, contentColor = colors.ink) {
+        GlowBackground(if (state.keys.isEmpty()) Area.MAIN else nav.top.tint)
         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             if (state.keys.isEmpty()) {
                 SetupKeyScreen(view)
@@ -162,7 +178,7 @@ fun DaypathApp(app: App, nav: Nav) {
                     Route.Home -> HomeScreen(view)
                     Route.Read -> ReadScreen(view)
                     is Route.SetIntro -> SetIntroScreen(view, route.setId)
-                    is Route.Reader -> ReaderScreen(view, route.setId)
+                    is Route.Reader -> ReaderScreen(view, route.setId, route.answerFrom)
                     Route.Library -> LibraryScreen(view)
                     Route.Train -> TrainScreen(view)
                     Route.History -> HistoryScreen(view)

@@ -1,6 +1,7 @@
 package app.daypath
 
 import app.daypath.ai.AssistantError
+import app.daypath.ai.NeedsOtherCompany
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,10 @@ object Tasks {
     private val _errors = MutableStateFlow<Map<String, String>>(emptyMap())
     val errors: StateFlow<Map<String, String>> get() = _errors
 
+    /** For a failed piece of work, the other company's key that could finish it: id and label. */
+    private val _backups = MutableStateFlow<Map<String, Pair<String, String>>>(emptyMap())
+    val backups: StateFlow<Map<String, Pair<String, String>>> get() = _backups
+
     fun step(name: String, text: String) {
         _running.update { all ->
             val run = all[name] ?: return@update all
@@ -47,11 +52,15 @@ object Tasks {
         if (_running.value.containsKey(name)) return
         _running.update { it + (name to Run(listOf(firstStep), System.currentTimeMillis())) }
         _errors.update { it - name }
+        _backups.update { it - name }
         jobs[name] = scope.launch {
             try {
                 work()
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: NeedsOtherCompany) {
+                _backups.update { it + (name to (e.keyId to e.keyLabel)) }
+                _errors.update { it + (name to (e.message ?: "Something went wrong.")) }
             } catch (e: AssistantError) {
                 _errors.update { it + (name to (e.message ?: "Something went wrong.")) }
             } catch (e: Exception) {
@@ -67,5 +76,8 @@ object Tasks {
         jobs.remove(name)?.cancel()
     }
 
-    fun clearError(name: String) = _errors.update { it - name }
+    fun clearError(name: String) {
+        _errors.update { it - name }
+        _backups.update { it - name }
+    }
 }

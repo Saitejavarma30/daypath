@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import app.daypath.ai.Planner
 import app.daypath.data.AppState
 import app.daypath.data.Area
+import app.daypath.data.Daily
 import app.daypath.data.Exercise
 import app.daypath.data.JobStatus
 import app.daypath.data.KeySlot
@@ -34,7 +35,10 @@ class Actions(private val app: App) {
      *  key is added, so nothing has to be set up or asked for by hand. */
     fun prepare() {
         val s = store.state.value
-        store.update { it.copy(jobs = Planner.dropOldJobs(it.jobs, System.currentTimeMillis())) }
+        store.update {
+            val kept = Planner.dropOldJobs(it.jobs, System.currentTimeMillis())
+            if (kept.size == it.jobs.size) it else it.copy(jobs = kept, jobsRemoved = it.jobs.size - kept.size)
+        }
         if (s.keys.isEmpty()) return
         if (s.shelfNeedsRefill && Tasks.READING !in Tasks.errors.value) fillShelf()
         if (s.workouts.none { !it.finished } && Tasks.WORKOUT !in Tasks.errors.value) planNextWorkout()
@@ -72,6 +76,7 @@ class Actions(private val app: App) {
                 if (set.id != setId || set.finished) set else set.copy(finishedAt = now, cards = set.cards.map { it.copy(seen = true) })
             })
         }
+        tickAuto(Daily.READ)
         if (store.state.value.shelfNeedsRefill) fillShelf()
     }
 
@@ -104,6 +109,7 @@ class Actions(private val app: App) {
                 if (w.id != workoutId) w else w.copy(finishedAt = now, effort = effort, comment = comment.trim())
             })
         }
+        tickAuto(Daily.TRAIN)
         planNextWorkout()
     }
 
@@ -169,6 +175,42 @@ class Actions(private val app: App) {
 
     fun deleteLog(id: String) = store.update { s -> s.copy(logs = s.logs.filterNot { it.id == id }) }
 
+    // Daily items
+
+    /** The daily items the app ticks by itself: reading a set, finishing a session. */
+    private fun tickAuto(kind: String) {
+        val day = Daily.today()
+        store.update { s -> s.copy(dailies = s.dailies.map { if (it.auto == kind && !it.met(day)) it.marked(day) else it }) }
+    }
+
+    fun markDaily(id: String, by: Int = 1) {
+        val day = Daily.today()
+        store.update { s -> s.copy(dailies = s.dailies.map { if (it.id == id) it.marked(day, by) else it }) }
+    }
+
+    fun addDaily(name: String, goal: Int = 1, unit: String = ""): Daily? {
+        val title = name.trim()
+        if (title.isEmpty()) return null
+        store.state.value.dailies.firstOrNull { it.name.equals(title, ignoreCase = true) }?.let { return it }
+        val daily = Daily(UUID.randomUUID().toString(), title, goal.coerceIn(1, 999), unit.trim(), createdAt = System.currentTimeMillis())
+        store.update { it.copy(dailies = it.dailies + daily) }
+        return daily
+    }
+
+    /** Counts [by] on the daily item that best matches [name]. Null when nothing matches. */
+    fun logDaily(name: String, by: Int): Daily? {
+        val wanted = name.trim().lowercase()
+        val all = store.state.value.dailies
+        val match = all.firstOrNull { it.name.lowercase() == wanted }
+            ?: all.firstOrNull { it.name.lowercase().contains(wanted) || wanted.contains(it.name.lowercase()) } ?: return null
+        val day = Daily.today()
+        // Said in chat, "done" never unticks a box that is already ticked.
+        if (!(match.goal <= 1 && match.met(day))) markDaily(match.id, by.coerceAtLeast(1))
+        return store.state.value.dailies.first { it.id == match.id }
+    }
+
+    fun deleteDaily(id: String) = store.update { s -> s.copy(dailies = s.dailies.filterNot { it.id == id }) }
+
     // Chat
 
     private val _moves = MutableSharedFlow<Area>(extraBufferCapacity = 4)
@@ -190,12 +232,38 @@ class Actions(private val app: App) {
 
     /** A question asked from an open card. It goes to the reading thread, which is told
      *  which card it is about. */
-    fun askAboutCard(set: ReadingSet, card: Card, text: String) {
-        val message = text.trim()
+    fun askAboutCard(set: ReadingSet, card: Card, text: String, quote: String = "") {
+        val message = quoted(quote, text)
         if (message.isEmpty()) return
         focus = Prompts.cardFocus(set.title, set.cards.indexOf(card) + 1, card.title, card.body, card.takeaway)
         store.say(Area.READ, fromUser = true, text = "On \"${card.title}\": $message")
         answer(Area.READ)
+    }
+
+    /** A question about words picked out of a reply in a thread. The quote can go alone. */
+    fun askAboutQuote(area: Area, quote: String, text: String) {
+        val message = quoted(quote, text)
+        if (message.isEmpty()) return
+        focus = ""
+        store.say(area, fromUser = true, text = message)
+        answer(area)
+    }
+
+    /** Does a failed piece of work again with a key from another company, which the owner
+     *  has just agreed to. The model moves to that company, so later requests follow. */
+    fun retryWith(task: String, keyId: String) {
+        val slot = store.state.value.keys.firstOrNull { it.id == keyId } ?: return
+        setModel(KeyPool.modelsOf(slot).firstOrNull() ?: slot.provider)
+        retry(task)
+    }
+
+    fun retry(task: String) {
+        when (task) {
+            Tasks.READING -> fillShelf()
+            Tasks.WORKOUT -> planNextWorkout()
+            Tasks.JOBS -> searchJobs()
+            else -> Area.entries.firstOrNull { Tasks.chat(it.id) == task }?.let(::answer)
+        }
     }
 
     /** The model used for everything from now on. */
@@ -289,6 +357,17 @@ class Actions(private val app: App) {
 
     companion object {
         const val DEFAULT_LIST = "To do"
+
+        /** The message for a question about picked-out words: the words in quotes, then the question. */
+        fun quoted(quote: String, text: String): String {
+            val q = quote.trim().replace(Regex("\\s+"), " ")
+            val message = text.trim()
+            return when {
+                q.isEmpty() -> message
+                message.isEmpty() -> "Explain this part: \u201c$q\u201d"
+                else -> "\u201c$q\u201d\n$message"
+            }
+        }
 
         fun spentThisMonth(state: AppState): Double =
             KeyPool.totalSpent(KeyPool.rollMonth(state.keys, KeyPool.monthOf(System.currentTimeMillis())), KeyPool.monthOf(System.currentTimeMillis()))

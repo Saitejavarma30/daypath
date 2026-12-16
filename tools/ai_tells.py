@@ -23,7 +23,7 @@ KT_STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 XML_TEXT = re.compile(r">([^<>]+)<|android:(?:text|label|hint|contentDescription|description)=\"([^\"@][^\"]*)\"")
 HEX_COLOR = re.compile(r"0x[fF]{2}([0-9a-fA-F]{6})\b|#(?:[0-9a-fA-F]{2})?([0-9a-fA-F]{6})\b")
 CORNER = re.compile(r"RoundedCornerShape\(\s*(\d+)\s*\.dp")
-RADIUS_SCALE = {2, 3, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28}
+RADIUS_SCALE = {2, 3, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 30}
 MAX_SHADOW = 6
 ELEVATION = re.compile(r"(?:Elevation|elevation|shadow\()\s*=?\s*(\d+)\s*\.dp")
 

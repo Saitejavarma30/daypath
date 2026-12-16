@@ -85,6 +85,16 @@ class DbTest {
     }
 
     @Test
+    fun dailyItemsKeepTheirMarksAndOrder() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Db(context, "daily.db")
+        val first = db.load()
+        val changed = first.copy(dailies = listOf(app.daypath.data.Daily("x", "Stretch", marks = mapOf(20_000L to 1))) + first.dailies.map { it.marked(20_001L, 3) }, jobsRemoved = 4)
+        db.save(first, changed)
+        assertEquals(changed, Db(context, "daily.db").load())
+    }
+
+    @Test
     fun aDatabaseFromTheFirstVersionIsUpgradedInPlace() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         Db(context, "old.db").apply {
@@ -96,7 +106,7 @@ class DbTest {
                 execSQL("CREATE TABLE reading_sets (id TEXT PRIMARY KEY, number INTEGER NOT NULL, topic TEXT NOT NULL, title TEXT NOT NULL, why TEXT NOT NULL, created_at INTEGER NOT NULL, finished_at INTEGER NOT NULL)")
                 execSQL("CREATE TABLE cards (id TEXT PRIMARY KEY, set_id TEXT NOT NULL REFERENCES reading_sets(id) ON DELETE CASCADE, position INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, takeaway TEXT NOT NULL, image TEXT NOT NULL, image_credit TEXT NOT NULL, seen INTEGER NOT NULL, kept INTEGER NOT NULL, unclear INTEGER NOT NULL)")
                 execSQL("INSERT INTO reading_sets VALUES ('s9', 9, 'AI', 'Old set', 'why', 1, 0)")
-                listOf("todos", "places", "tracker_logs").forEach { execSQL("DROP TABLE $it") } // tells-ok: SQL, not interface text
+                listOf("todos", "places", "tracker_logs", "dailies").forEach { execSQL("DROP TABLE $it") } // tells-ok: SQL, not interface text
                 execSQL("DROP TABLE jobs")
                 execSQL("CREATE TABLE jobs (id TEXT PRIMARY KEY, title TEXT NOT NULL, company TEXT NOT NULL, location TEXT NOT NULL, url TEXT NOT NULL, source TEXT NOT NULL, fit TEXT NOT NULL, posted TEXT NOT NULL, found_at INTEGER NOT NULL, status TEXT NOT NULL)")
                 execSQL("INSERT INTO jobs VALUES ('j9', 't', 'c', 'l', 'u', 's', 'f', 'p', 5, 'APPLIED')")
@@ -110,6 +120,7 @@ class DbTest {
         val db = Db(context, "old.db")
         val state = db.load()
         assertEquals("Old set", state.reading.single().title)
+        assertEquals(listOf("Read one set", "Gym session", "Water"), state.dailies.map { it.name })
         assertEquals("claude", state.keys.single().provider)
         assertEquals(false, state.reading.single().saved)
         assertEquals(false, state.jobs.single().interviewed)

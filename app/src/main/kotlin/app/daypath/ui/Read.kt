@@ -46,8 +46,30 @@ import app.daypath.data.Area
 import app.daypath.data.Card
 import app.daypath.data.ReadingSet
 import kotlinx.coroutines.launch
-
-private val paperShape = RoundedCornerShape(24.dp)
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun ReadScreen(v: View) {
@@ -58,73 +80,161 @@ fun ReadScreen(v: View) {
     val run = v.running[Tasks.READING]
     val error = v.errors[Tasks.READING]
     Column(Modifier.fillMaxSize()) {
-        TopBar("Read") {
+        TopBar("Read", area = Area.READ) {
             Row {
                 IconBtn(Icons.chat, "Ask for different sets") { v.nav.go(Route.Thread(Area.READ)) }
                 IconBtn(Icons.library, "Kept cards") { v.nav.go(Route.Library) }
             }
         }
+        T("Your shelf", Type.display, modifier = Modifier.padding(start = 20.dp, top = 4.dp, bottom = 14.dp))
         CountTabs(listOf("To read" to shelf.size, "Saved" to saved.size, "Finished" to finished.size), tab, colors.read) { tab = it }
         val sets = listOf(shelf, saved, finished)[tab]
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (tab == 0 && run != null) item("run") {
-                StepsCard("Writing sets for your shelf", run, colors.read, "Each set appears here when it is written. You can close the app.", onStop = { Tasks.stop(Tasks.READING) })
+        val online = rememberOnline()
+        LazyVerticalGrid(
+            GridCells.Fixed(2), Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            val wide: (LazyGridItemSpanScope.() -> GridItemSpan) = { GridItemSpan(maxLineSpan) }
+            if (tab == 0 && shelf.isNotEmpty()) item("rule", span = wide) { RefillLine(v.s) }
+            if (tab == 0 && !online && v.s.shelfNeedsRefill) item("offline", span = wide) {
+                OfflineNote("You're offline. New sets are written when you are back. The ones here still open.")
             }
-            if (tab == 0 && run == null && error != null) item("error") {
-                FailCard("Couldn't write your sets", error, { v.act.fillShelf() }, { v.nav.go(Route.Settings) })
+            if (tab == 0 && run != null) item("run", span = wide) {
+                StepsCard("Writing sets for your shelf", run, colors.read, "Each set appears here when it is written. You can close the app.", onStop = { Tasks.stop(Tasks.READING) }, area = Area.READ)
             }
-            if (sets.isEmpty() && !(tab == 0 && (run != null || error != null))) item("empty") {
+            if (tab == 0 && run == null && error != null) item("error", span = wide) { FailCard(v, Tasks.READING, "Couldn't write your sets") }
+            if (sets.isEmpty() && !(tab == 0 && (run != null || error != null))) item("empty", span = wide) {
                 when (tab) {
-                    0 -> Empty(Area.READ, Icons.read, "Nothing on the shelf", "The shelf holds ${AppState.SHELF_SIZE} sets to pick from, in any order.") {
-                        Filled("Write ${AppState.SHELF_SIZE} sets", colors.read.main, { v.act.fillShelf() })
+                    0 -> Empty(Area.READ, Icons.read, "The shelf is empty", "It holds ${AppState.SHELF_SIZE} sets to pick from, in any order.") {
+                        Filled("Write ${AppState.SHELF_SIZE} sets", colors.ink, { v.act.fillShelf() }, ink = colors.onInk)
                     }
                     1 -> Empty(Area.READ, Icons.keep, "No saved sets", "Tap the bookmark on a set to keep the whole set here, finished or not.")
                     else -> Empty(Area.READ, Icons.check, "No finished sets yet", "A set moves here when you read its last card. You can open it again any time.")
                 }
             }
             items(sets, key = { it.id }) { set -> Stack(v, set) }
-            if (tab == 0 && shelf.isNotEmpty() && run == null) item("rule") {
-                val more = shelf.size - (AppState.SHELF_SIZE - AppState.REFILL_AFTER)
-                T(
-                    if (more > 0) "New sets are written after you finish $more more. Nothing here changes until then."
-                    else "The shelf will be filled back up to ${AppState.SHELF_SIZE}.",
-                    Type.small, colors.ink3, Modifier.padding(horizontal = 4.dp),
-                )
+        }
+    }
+}
+
+/** How far the shelf is from being filled again, as dots and one line. */
+@Composable
+private fun RefillLine(s: AppState, modifier: Modifier = Modifier) {
+    val done = (AppState.SHELF_SIZE - s.shelf.size).coerceIn(0, AppState.REFILL_AFTER)
+    Row(modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(AppState.REFILL_AFTER) { i ->
+            Box(Modifier.padding(end = 4.dp).size(8.dp).clip(CircleShape).background(if (i < done) colors.ink else colors.surface3))
+        }
+        Gap(10.dp)
+        val left = AppState.REFILL_AFTER - done
+        T(
+            when (left) {
+                0 -> "$done of ${AppState.REFILL_AFTER} finished · the shelf is being refilled"
+                1 -> "$done of ${AppState.REFILL_AFTER} finished · one more and the shelf refills"
+                else -> "$done of ${AppState.REFILL_AFTER} finished · the shelf refills after ${AppState.REFILL_AFTER}"
+            },
+            Type.small, colors.ink2,
+        )
+    }
+}
+
+/** The picture of a set or card: its photo when it has one, otherwise a drawing made from its id. */
+@Composable
+private fun Cover(url: String, credit: String, seed: String, modifier: Modifier = Modifier, ratio: Float = 1.5f, radius: Dp = 20.dp) {
+    // The drawing sits under the photo, so there is a picture while the photo loads or when it cannot.
+    if (url.isNotEmpty()) {
+        Box(modifier) {
+            Cover("", "", seed, Modifier, ratio, radius)
+            Photo(url, credit, Modifier, ratio, radius, clear = true)
+        }
+        return
+    }
+    val kind = (seed.hashCode() and 0x7fffffff) % 4
+    val ink = colors.ink
+    val fill = when (kind) { 0 -> colors.read.soft; 1 -> colors.jobs.soft; 2 -> colors.train.soft; else -> if (colors.dark) Color(0xFF121214) else Color(0xFF26262B) }
+    val accent = when (kind) { 0 -> colors.read.dot; 1 -> colors.jobs.main; 2 -> colors.train.main; else -> colors.read.dot }
+    val light = Color(0xFFEDE6D8)
+    Canvas(modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(radius)).background(fill)) {
+        val c = Offset(size.width / 2, size.height / 2)
+        val u = size.height / 10
+        val line = Stroke(u * 0.22f, cap = StrokeCap.Round)
+        when (kind) {
+            0 -> {
+                drawCircle(ink, u * 2.6f, c, style = Stroke(u * 0.22f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(u * 1.6f, u * 2.5f), u * 0.4f)))
+                drawCircle(ink, u * 0.75f, c)
+                listOf(-1f to -1f, 1f to -1f, -1f to 1f, 1f to 1f).forEachIndexed { i, (x, y) ->
+                    val at = Offset(c.x + x * u * 2.1f - u * 0.65f, c.y + y * u * 2.1f - u * 0.65f)
+                    val box = Size(u * 1.3f, u * 1.3f)
+                    drawRoundRect(if (i == 1) accent else fill, at, box, CornerRadius(u * 0.35f))
+                    drawRoundRect(ink, at, box, CornerRadius(u * 0.35f), style = line)
+                }
+            }
+            1 -> {
+                val from = Offset(size.width * 0.18f, c.y)
+                (0..5).forEach { i ->
+                    val to = Offset(size.width * 0.8f, size.height * (0.12f + i * 0.152f))
+                    val path = Path().apply { moveTo(from.x, from.y); cubicTo(size.width * 0.5f, from.y, size.width * 0.5f, to.y, to.x, to.y) }
+                    drawPath(path, if (i == 2) ink else accent.copy(alpha = 0.55f), style = Stroke(u * if (i == 2) 0.3f else 0.18f, cap = StrokeCap.Round))
+                    drawCircle(if (i == 2) ink else accent, u * 0.32f, to)
+                }
+                drawCircle(ink, u * 0.7f, from)
+            }
+            2 -> {
+                drawCircle(accent.copy(alpha = 0.9f), u * 3.4f, c)
+                drawCircle(fill, u * 2.3f, c)
+                drawCircle(ink, u * 2.3f, c, style = line)
+                (0..2).forEach { i ->
+                    val a = Math.toRadians(60.0 * i)
+                    val d = Offset((Math.cos(a) * u * 2.3f).toFloat(), (Math.sin(a) * u * 2.3f).toFloat())
+                    drawLine(ink, c - d, c + d, u * 0.14f, StrokeCap.Round)
+                }
+            }
+            else -> {
+                val heights = listOf(.08f, .12f, .2f, .32f, .46f, .6f, .66f, .58f, .42f, .5f, .36f, .22f, .14f, .08f)
+                val w = size.width * 0.6f / heights.size
+                heights.forEachIndexed { i, h ->
+                    val x = size.width * 0.2f + i * w
+                    drawRoundRect(if (i == 9 || i == 10) accent else light, Offset(x, size.height * 0.82f - size.height * h), Size(w * 0.6f, size.height * h), CornerRadius(w * 0.2f))
+                }
+                drawLine(light, Offset(size.width * 0.16f, size.height * 0.85f), Offset(size.width * 0.84f, size.height * 0.85f), u * 0.1f, StrokeCap.Round)
             }
         }
     }
 }
 
-/** One set on the shelf, drawn as a small pile of cards. */
+private fun ReadingSet.picture(): Card? = cards.firstOrNull { it.image.isNotEmpty() }
+
+/** One set on the shelf: its cover on a small pile, then its name. */
 @Composable
 private fun Stack(v: View, set: ReadingSet) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Block(radius = 18.dp, fill = colors.paper, padding = PaddingValues(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 4.dp), onClick = { v.nav.go(Route.SetIntro(set.id)) }) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val picture = set.cards.firstOrNull { it.image.isNotEmpty() }
-                if (picture != null) {
-                    Photo(picture.image, picture.imageCredit, Modifier.width(76.dp), ratio = 1f, radius = 12.dp)
-                    Gap(14.dp)
-                }
-                Column(Modifier.weight(1f)) {
-                    Eyebrow(set.topic, colors.read.main)
-                    Gap(4.dp)
-                    T(set.title, Type.listSerif, maxLines = 3)
-                    Gap(6.dp)
-                    T(
-                        when {
-                            set.finished -> "${set.cards.size} cards · finished"
-                            set.started -> "${set.cards.size - set.unseen} of ${set.cards.size} read"
-                            else -> "${set.cards.size} cards · about ${set.minutes} min"
-                        },
-                        Type.small, if (set.started && !set.finished) colors.read.main else colors.ink3,
-                    )
-                }
-                IconBtn(if (set.saved) Icons.kept else Icons.keep, if (set.saved) "Remove from saved" else "Save this set", if (set.saved) colors.read.main else colors.ink2) { v.act.toggleSaved(set.id) }
+    Column(Modifier.clickable(interactionSource = null, indication = null) { v.nav.go(Route.SetIntro(set.id)) }) {
+        val picture = set.picture()
+        Box(Modifier.border(1.dp, colors.outline, RoundedCornerShape(20.dp))) { Cover(picture?.image.orEmpty(), picture?.imageCredit.orEmpty(), set.id, ratio = 1.42f) }
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            listOf(10.dp, 20.dp).forEach { inset ->
+                Box(Modifier.fillMaxWidth().padding(horizontal = inset).height(4.dp).clip(RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)).background(colors.surface).border(1.dp, colors.outline, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)))
             }
         }
-        listOf(14.dp, 26.dp).forEach { inset ->
-            Box(Modifier.fillMaxWidth().padding(horizontal = inset).height(5.dp).clip(RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp)).background(colors.surface3))
+        if (set.started && !set.finished) {
+            Gap(6.dp)
+            Row(Modifier.padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                set.cards.forEach { c -> Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(if (c.seen) colors.ink else colors.surface3)) }
+            }
+        }
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                T(set.title, Type.body.copy(fontWeight = Type.label.fontWeight), maxLines = 3)
+                Gap(2.dp)
+                T(
+                    when {
+                        set.finished -> "${set.cards.size} cards · finished"
+                        set.started -> "${set.cards.size - set.unseen} of ${set.cards.size} read"
+                        else -> "${set.cards.size} cards · ${set.topic}"
+                    },
+                    Type.small, colors.ink2, maxLines = 1,
+                )
+            }
+            IconBtn(if (set.saved) Icons.kept else Icons.keep, if (set.saved) "Remove from saved" else "Save this set", if (set.saved) colors.ink else colors.ink2) { v.act.toggleSaved(set.id) }
         }
     }
 }
@@ -137,52 +247,48 @@ fun SetIntroScreen(v: View, setId: String) {
         return
     }
     Column(Modifier.fillMaxSize()) {
-        TopBar(if (set.finished) "Finished set" else "Set", onBack = { v.nav.back() }) {
-            Plain(if (set.saved) "Saved" else "Save set", colors.read.main, { v.act.toggleSaved(set.id) }, icon = if (set.saved) Icons.kept else Icons.keep)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+            IconBtn(Icons.back, "Back") { v.nav.back() }
+            Fill()
+            IconBtn(if (set.saved) Icons.kept else Icons.keep, if (set.saved) "Remove from saved" else "Save this set") { v.act.toggleSaved(set.id) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            SetIntro(set)
+            val picture = set.picture()
+            Box(Modifier.border(1.dp, colors.outline, RoundedCornerShape(24.dp))) { Cover(picture?.image.orEmpty(), picture?.imageCredit.orEmpty(), set.id, ratio = 2f, radius = 24.dp) }
+            Gap(14.dp)
+            T("Set ${set.number} · ${set.topic} · ${set.cards.size} cards · about ${set.minutes} min", Type.small, colors.ink2, Modifier.padding(horizontal = 4.dp))
+            Gap(4.dp)
+            T(set.title, Type.display, modifier = Modifier.padding(horizontal = 4.dp))
             Gap(16.dp)
-        }
-        Filled(
-            when { set.finished -> "Read again"; set.started -> "Continue set"; else -> "Start set" },
-            colors.read.main, { v.nav.go(Route.Reader(set.id)) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), height = 56.dp,
-        )
-    }
-}
-
-@Composable
-private fun SetIntro(set: ReadingSet) {
-    Column(Modifier.shadow(2.dp, paperShape).clip(paperShape).background(colors.paper).border(1.dp, colors.outline, paperShape).padding(22.dp)) {
-        Eyebrow(set.topic, colors.read.main)
-        Gap(14.dp)
-        val picture = set.cards.firstOrNull { it.image.isNotEmpty() }
-        if (picture != null) {
-            Photo(picture.image, picture.imageCredit)
-            Gap(16.dp)
-        }
-        T(set.title, Type.display)
-        Gap(12.dp)
-        T(set.why, Type.cardBody.copy(fontSize = Type.bodyL.fontSize * 1.1f, lineHeight = Type.bodyL.lineHeight * 1.15f), colors.ink2)
-        Gap(18.dp)
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
-        Gap(10.dp)
-        set.cards.forEachIndexed { i, card ->
-            Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                T("${i + 1}", Type.mono, colors.read.main, Modifier.width(30.dp))
-                T(card.title, Type.bodyL, if (card.seen) colors.ink3 else colors.ink, Modifier.weight(1f))
-                if (card.seen) Icon(Icons.check, "Read", Modifier.size(16.dp), colors.read.main)
+            Block {
+                T("Why it matters", Type.small.copy(fontWeight = Type.label.fontWeight))
+                Gap(6.dp)
+                T(set.why, Type.body, colors.ink)
             }
+            Gap(12.dp)
+            Block(padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                set.cards.forEachIndexed { i, card ->
+                    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        T("${i + 1}", Type.monoSmall, colors.ink2, Modifier.width(30.dp))
+                        T(card.title, Type.body, colors.ink, Modifier.weight(1f))
+                        if (card.seen) Icon(Icons.check, "Read", Modifier.size(16.dp), colors.ink)
+                    }
+                }
+            }
+            Gap(16.dp)
         }
-        Gap(10.dp)
-        T("${set.cards.size} cards · about ${set.minutes} minutes", Type.small, colors.ink3)
+        val next = set.cards.indexOfFirst { !it.seen }
+        Filled(
+            when { set.finished -> "Read again"; set.started && next >= 0 -> "Continue at card ${next + 1}"; else -> "Start set" },
+            colors.ink, { v.nav.go(Route.Reader(set.id)) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), ink = colors.onInk, height = 52.dp,
+        )
     }
 }
 
 // ---- reader ----
 
 @Composable
-fun ReaderScreen(v: View, setId: String) {
+fun ReaderScreen(v: View, setId: String, answerFrom: Long? = null) {
     val set = v.s.reading.firstOrNull { it.id == setId }
     if (set == null) {
         LaunchedEffect(Unit) { v.nav.back() }
@@ -199,108 +305,155 @@ fun ReaderScreen(v: View, setId: String) {
     val page = pager.currentPage
     val card = set.cards[page]
     LaunchedEffect(page) { v.act.markSeen(set.id, card.id) }
+    // The words picked out of the card, waiting above the message box.
+    var quote by rememberSaveable(page) { mutableStateOf("") }
+    // Set once a question is sent from this card: the id of the last message before it.
+    // The answer sheet shows what came after.
+    var asked by rememberSaveable(page) { mutableStateOf(answerFrom) }
+    fun ask(text: String) {
+        if (asked == null) asked = v.app.store.lastMessage(Area.READ)?.id ?: 0L
+        v.act.askAboutCard(set, card, text, quote)
+        quote = ""
+    }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(Icons.close, "Close") { v.nav.back() }
-            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                Row {
-                    T(set.title, Type.label, modifier = Modifier.weight(1f), maxLines = 1)
-                    T("${page + 1} of ${set.cards.size}", Type.small, colors.ink3)
-                }
-                Gap(6.dp)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    set.cards.indices.forEach { i ->
-                        Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(if (i <= page) colors.read.main else colors.surface3))
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().then(if (asked != null) Modifier.alpha(0.35f) else Modifier)) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconBtn(Icons.close, "Close") { v.nav.back() }
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        T(set.title, Type.small, colors.ink2, Modifier.weight(1f), maxLines = 1)
+                        T("${page + 1} / ${set.cards.size}", Type.monoSmall, colors.ink2)
+                    }
+                    Gap(6.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        set.cards.indices.forEach { i ->
+                            Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(if (i <= page) colors.ink else colors.surface3))
+                        }
                     }
                 }
             }
-            IconBtn(Icons.chat, "Open the reading chat") { v.nav.go(Route.Thread(Area.READ)) }
+            HorizontalPager(pager, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 12.dp, userScrollEnabled = asked == null) { i ->
+                CardFace(set.cards[i]) { quote = it }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundBtn(Icons.back, "Previous card", enabled = page > 0) { scope.launch { pager.animateScrollToPage(page - 1) } }
+                Gap(8.dp)
+                Toggle("Unclear", Icons.unclear, card.unclear, Modifier.weight(1f)) { v.act.toggleUnclear(set.id, card.id) }
+                Gap(8.dp)
+                Toggle(if (card.kept) "Kept" else "Keep", if (card.kept) Icons.kept else Icons.keep, card.kept, Modifier.weight(1f)) { v.act.toggleKept(set.id, card.id) }
+                Gap(8.dp)
+                val last = page == set.cards.lastIndex
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(colors.ink)
+                        .clickable(role = Role.Button, onClickLabel = if (last) "Finish set" else "Next card") {
+                            when {
+                                !last -> scope.launch { pager.animateScrollToPage(page + 1) }
+                                set.finished -> v.nav.back()
+                                else -> { v.act.finishSet(set.id); done = true }
+                            }
+                        },
+                    Alignment.Center,
+                ) { Icon(if (last) Icons.check else Icons.next, null, Modifier.size(22.dp), colors.onInk) }
+            }
+            if (asked == null) AskBar(
+                if (quote.isEmpty()) "Ask about this card" else "Ask about it, or just send the quote", allowEmpty = quote.isNotEmpty(),
+                above = {
+                    ModelChip(v.s, v.act::setModel, v.act::loadModelLists)
+                    if (quote.isNotEmpty()) {
+                        Gap(8.dp)
+                        QuoteLine(quote) { quote = "" }
+                    }
+                },
+            ) { text -> ask(text) }
         }
-        HorizontalPager(pager, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 12.dp) { i ->
-            CardFace(set, set.cards[i])
+        val since = asked
+        if (since != null) AnswerSheet(v, since, quote, { quote = it }, ::ask, Modifier.align(Alignment.BottomCenter)) { asked = null }
+    }
+    BackHandler(asked != null) { asked = null }
+}
+
+/** The answer to a question from a card, over the card, so the place in the set is kept. */
+@Composable
+private fun AnswerSheet(v: View, since: Long, quote: String, onQuote: (String) -> Unit, onAsk: (String) -> Unit, modifier: Modifier, onClose: () -> Unit) {
+    val revision by v.app.store.chatRevision.collectAsStateWithLifecycle()
+    val messages = remember(revision, since) { v.app.store.messages(Area.READ).filter { it.id > since } }
+    val task = Tasks.chat(Area.READ.id)
+    val run = v.running[task]
+    val error = v.errors[task]
+    val list = rememberLazyListState()
+    LaunchedEffect(messages.size, run?.steps?.size, error) {
+        val count = list.layoutInfo.totalItemsCount
+        if (count > 0) list.animateScrollToItem(count - 1)
+    }
+    val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+    Column(modifier.fillMaxWidth().fillMaxHeight(0.72f).clip(shape).background(colors.bg.copy(alpha = 0.97f)).border(1.dp, colors.outline, shape)) {
+        Box(Modifier.fillMaxWidth().padding(top = 10.dp), Alignment.Center) { Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(colors.outline2)) }
+        Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            T("Ask about this", Type.label, modifier = Modifier.weight(1f))
+            IconBtn(Icons.expand, "Open in Read chat") { v.nav.go(Route.Thread(Area.READ)) }
+            IconBtn(Icons.close, "Close the answer", onClick = onClose)
         }
-        // A question about the card in view goes to the reading thread, which is told which card it is.
-        AskBar("Ask about this card", above = { ModelChip(v.s, v.act::setModel, v.act::loadModelLists) }) { text ->
-            v.act.askAboutCard(set, card, text)
-            v.nav.go(Route.Thread(Area.READ))
+        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(messages, key = { it.id }) { m -> Bubble(v, m, onQuote) }
+            if (run != null) item("run") { Thinking(Area.READ, run) { Tasks.stop(task) } }
+            if (error != null && run == null) item("error") { Fail(v, task, "Couldn't answer") }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            SquareBtn(Icons.back, "Previous card", enabled = page > 0) { scope.launch { pager.animateScrollToPage(page - 1) } }
-            Gap(8.dp)
-            Toggle("Unclear", Icons.unclear, card.unclear, Tone(colors.ink, colors.surface3, colors.ink), Modifier.weight(1f)) { v.act.toggleUnclear(set.id, card.id) }
-            Gap(8.dp)
-            Toggle(if (card.kept) "Kept" else "Keep", if (card.kept) Icons.kept else Icons.keep, card.kept, colors.read, Modifier.weight(1f)) { v.act.toggleKept(set.id, card.id) }
-            Gap(8.dp)
-            val last = page == set.cards.lastIndex
-            Box(
-                Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(colors.read.main)
-                    .clickable(role = Role.Button, onClickLabel = if (last) "Finish set" else "Next card") {
-                        when {
-                            !last -> scope.launch { pager.animateScrollToPage(page + 1) }
-                            set.finished -> v.nav.back()
-                            else -> { v.act.finishSet(set.id); done = true }
-                        }
-                    },
-                Alignment.Center,
-            ) { Icon(if (last) Icons.check else Icons.next, null, Modifier.size(24.dp), colors.onArea) }
-        }
+        AskBar(
+            if (quote.isEmpty()) "Ask a follow-up" else "Ask about it, or just send the quote", allowEmpty = quote.isNotEmpty(),
+            above = if (quote.isEmpty()) null else { { QuoteLine(quote) { onQuote("") } } },
+        ) { text -> if (run == null) onAsk(text) }
     }
 }
 
 @Composable
-private fun CardFace(set: ReadingSet, card: Card) {
-    Column(
-        Modifier.fillMaxSize().padding(vertical = 8.dp).shadow(4.dp, paperShape).clip(paperShape).background(colors.paper).border(1.dp, colors.outline, paperShape)
-            .verticalScroll(rememberScrollState()).padding(24.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Eyebrow(set.topic, colors.read.main, Modifier.weight(1f))
-            if (card.kept) {
-                Icon(Icons.kept, null, Modifier.size(14.dp), colors.read.main)
-                Gap(4.dp)
-                T("Kept", Type.eyebrow, colors.read.main)
+private fun CardFace(card: Card, onAsk: (String) -> Unit) {
+    val shape = RoundedCornerShape(28.dp)
+    Column(Modifier.fillMaxSize().padding(top = 12.dp, bottom = 14.dp).glass(shape, strong = true).verticalScroll(rememberScrollState()).padding(10.dp)) {
+        Cover(card.image, card.imageCredit, card.id, ratio = 2.4f)
+        Column(Modifier.padding(horizontal = 10.dp)) {
+            if (card.image.isNotEmpty()) {
+                Gap(6.dp)
+                T("Picture: Wikipedia, ${card.imageCredit}", Type.tab, colors.ink3, maxLines = 1)
             }
-        }
-        Gap(16.dp)
-        if (card.image.isNotEmpty()) {
-            Photo(card.image, card.imageCredit, ratio = 3f / 2f)
-            Gap(6.dp)
-            T("Picture: Wikipedia, ${card.imageCredit}", Type.small.copy(fontSize = Type.eyebrow.fontSize), colors.ink3, maxLines = 1)
-            Gap(16.dp)
-        }
-        T(card.title, Type.cardTitle)
-        Gap(18.dp)
-        card.body.split("\n").filter { it.isNotBlank() }.forEach { paragraph ->
-            T(paragraph.trim(), Type.cardBody, colors.ink2)
             Gap(14.dp)
-        }
-        if (card.takeaway.isNotBlank()) {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.read.soft).padding(14.dp)) {
-                T(card.takeaway, Type.body.copy(fontWeight = Type.label.fontWeight), colors.read.onSoft)
+            T(card.title, Type.cardTitle)
+            Gap(12.dp)
+            Askable(Area.READ, onAsk) {
+                Column {
+                    card.body.split("\n").filter { it.isNotBlank() }.forEach { paragraph ->
+                        T(paragraph.trim(), Type.cardBody, colors.ink)
+                        Gap(10.dp)
+                    }
+                    if (card.takeaway.isNotBlank()) {
+                        Gap(6.dp)
+                        T("Takeaway", Type.small.copy(fontWeight = Type.label.fontWeight))
+                        Gap(2.dp)
+                        T(card.takeaway, Type.body, colors.ink)
+                    }
+                }
             }
+            Gap(10.dp)
         }
     }
 }
 
 @Composable
-private fun SquareBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    Box(Modifier.size(56.dp).clip(shape).background(colors.surface).border(1.dp, colors.outline, shape).clickable(enabled, onClickLabel = label, role = Role.Button, onClick = onClick), Alignment.Center) {
-        Icon(icon, label, Modifier.size(24.dp), if (enabled) colors.ink else colors.outline2)
+private fun RoundBtn(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(48.dp).glass(CircleShape, strong = true).clickable(enabled, onClickLabel = label, role = Role.Button, onClick = onClick), Alignment.Center) {
+        Icon(icon, label, Modifier.size(22.dp), if (enabled) colors.ink else colors.ink3)
     }
 }
 
 @Composable
-private fun Toggle(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, tone: Tone, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+private fun Toggle(text: String, icon: ImageVector, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Row(
-        modifier.height(56.dp).clip(shape).background(if (on) tone.soft else colors.surface).border(1.dp, if (on) tone.soft else colors.outline, shape).clickable(role = Role.Switch, onClick = onClick),
+        modifier.height(48.dp).clip(CircleShape).background(if (on) colors.read.soft else colors.paper).border(1.dp, colors.outline, CircleShape).clickable(role = Role.Switch, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, null, Modifier.size(20.dp), if (on) tone.onSoft else colors.ink)
+        Icon(icon, null, Modifier.size(18.dp), colors.ink)
         Gap(8.dp)
-        T(text, Type.label, if (on) tone.onSoft else colors.ink)
+        T(text, Type.label, colors.ink)
     }
 }
 
@@ -309,62 +462,60 @@ private fun SetDone(v: View, set: ReadingSet) {
     val kept = set.cards.filter { it.kept }
     val unclear = set.cards.filter { it.unclear }
     val run = v.running[Tasks.READING]
-    val shelf = v.s.shelf
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) { IconBtn(Icons.close, "Close") { v.nav.tab(1) } }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            Eyebrow("Set finished", colors.read.main)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Presence(PresenceState.Done, Area.READ, 72.dp)
+            Gap(12.dp)
+            T("Set finished", Type.display)
             Gap(8.dp)
-            T(set.title, Type.display)
-            Gap(10.dp)
-            T("${set.cards.size} cards read · ${kept.size} kept · ${unclear.size} unclear", Type.bodyL, colors.ink2)
-            if (kept.isNotEmpty()) {
-                Gap(24.dp)
-                T("Kept", Type.label, colors.ink2)
+            T("${set.title} · ${kept.size} kept · ${unclear.size} unclear", Type.small, colors.ink2, align = TextAlign.Center)
+            Gap(18.dp)
+            if (kept.isNotEmpty()) Block(padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+                T("Kept", Type.small.copy(fontWeight = Type.label.fontWeight))
                 kept.forEach { card ->
-                    Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        T("${set.cards.indexOf(card) + 1}", Type.mono, colors.read.main, Modifier.width(28.dp))
+                    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        T("${set.cards.indexOf(card) + 1}", Type.monoSmall, colors.ink2, Modifier.width(28.dp))
                         T(card.title, Type.bodyL, modifier = Modifier.weight(1f))
-                        Icon(Icons.kept, null, Modifier.size(18.dp), colors.read.main)
+                        Icon(Icons.kept, null, Modifier.size(18.dp), colors.ink)
                     }
                 }
             }
             unclear.forEach { card ->
                 Gap(12.dp)
-                Block(radius = 18.dp) {
+                Block {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.unclear, null, Modifier.size(20.dp), colors.ink2)
+                        Icon(Icons.unclear, null, Modifier.size(18.dp), colors.ink2)
                         Gap(10.dp)
                         T("Card ${set.cards.indexOf(card) + 1} was unclear", Type.label)
                     }
-                    T(card.title, Type.body, colors.ink2, Modifier.padding(start = 30.dp, top = 2.dp))
-                    Gap(6.dp)
-                    Plain("Explain it again", colors.read.main, {
+                    T(card.title, Type.body, colors.ink2, Modifier.padding(start = 28.dp, top = 2.dp))
+                    Gap(4.dp)
+                    Plain("Explain it again", colors.ink, {
                         v.nav.go(Route.Thread(Area.READ))
                         v.act.ask(Area.READ, "Explain this card from the set \"${set.title}\" again, in a different way: ${card.title}")
-                    }, Modifier.padding(start = 18.dp))
-                }
-            }
-            Gap(16.dp)
-            Block(radius = 18.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        T(if (set.saved) "This set is saved" else "Keep this whole set?", Type.label)
-                        T("Saved sets stay under Saved in Read.", Type.small, colors.ink3)
-                    }
-                    IconBtn(if (set.saved) Icons.kept else Icons.keep, "Save this set", colors.read.main) { v.act.toggleSaved(set.id) }
+                    }, Modifier.padding(start = 16.dp))
                 }
             }
             Gap(12.dp)
-            val more = shelf.size - (AppState.SHELF_SIZE - AppState.REFILL_AFTER)
+            Block(padding = PaddingValues(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        T(if (set.saved) "This set is saved" else "Keep this whole set?", Type.label)
+                        T("Saved sets stay under Saved in Read.", Type.small, colors.ink2)
+                    }
+                    IconBtn(if (set.saved) Icons.kept else Icons.keep, "Save this set") { v.act.toggleSaved(set.id) }
+                }
+            }
+            Gap(14.dp)
             when {
-                run != null -> StepsCard("Writing new sets for your shelf", run, colors.read, "They appear in Read as each one is written.", onStop = { Tasks.stop(Tasks.READING) })
-                v.errors[Tasks.READING] != null -> FailCard("Couldn't write new sets", v.errors.getValue(Tasks.READING), { v.act.fillShelf() }, { v.nav.go(Route.Settings) })
-                else -> T("${shelf.size} sets left to pick from." + if (more > 0) " New ones are written after you finish $more more." else "", Type.body, colors.ink2, Modifier.padding(horizontal = 4.dp))
+                run != null -> StepsCard("Writing new sets for your shelf", run, colors.read, "They appear in Read as each one is written.", onStop = { Tasks.stop(Tasks.READING) }, area = Area.READ)
+                v.errors[Tasks.READING] != null -> FailCard(v, Tasks.READING, "Couldn't write new sets")
+                else -> RefillLine(v.s, Modifier.fillMaxWidth())
             }
             Gap(16.dp)
         }
-        Filled("Back to the shelf", colors.ink, { v.nav.tab(1) }, Modifier.fillMaxWidth().padding(16.dp), ink = colors.onInk, height = 56.dp)
+        Filled("Back to the shelf", colors.ink, { v.nav.tab(1) }, Modifier.fillMaxWidth().padding(16.dp), ink = colors.onInk, height = 52.dp)
     }
 }
 
@@ -378,16 +529,15 @@ fun LibraryScreen(v: View) {
     val kept = all.filter { it.second.kept }
     val unclear = all.filter { it.second.unclear }
     Column(Modifier.fillMaxSize()) {
-        TopBar("Kept cards", "Single cards you kept or marked unclear", onBack = { v.nav.back() })
+        TopBar("Library", onBack = { v.nav.back() }, area = Area.READ)
         CountTabs(listOf("Kept" to kept.size, "Unclear" to unclear.size), tab, colors.read) { tab = it }
         val topics = v.s.reading.map { it.topic }.distinct()
         if (topics.size > 1) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (listOf("") + topics).forEach { name ->
                     val on = name == topic
-                    val shape = RoundedCornerShape(10.dp)
-                    Box(Modifier.height(36.dp).clip(shape).background(if (on) colors.ink else colors.surface).border(1.dp, if (on) colors.ink else colors.outline, shape).clickable { topic = name }.padding(horizontal = 14.dp), Alignment.Center) {
-                        T(name.ifEmpty { "All" }, Type.label, if (on) colors.onInk else colors.ink)
+                    Box(Modifier.height(36.dp).clip(CircleShape).background(if (on) colors.ink else colors.surface).border(1.dp, if (on) colors.ink else colors.outline, CircleShape).clickable { topic = name }.padding(horizontal = 14.dp), Alignment.Center) {
+                        T(name.ifEmpty { "All" }, Type.chip, if (on) colors.onInk else colors.ink)
                     }
                 }
             }
@@ -401,22 +551,18 @@ fun LibraryScreen(v: View) {
             )
             return@Column
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(cards, key = { it.second.id }) { (set, card) ->
-                Block(radius = 18.dp, onClick = { v.nav.go(Route.SetIntro(set.id)) }) {
-                    Row {
-                        Column(Modifier.weight(1f)) {
-                            T("${set.topic} · ${set.title}", Type.small, colors.ink3, maxLines = 1)
-                            Gap(4.dp)
-                            T(card.title, Type.listSerif)
-                            Gap(6.dp)
-                            T(card.takeaway.ifBlank { card.body }, Type.body, colors.ink2, maxLines = 3)
-                        }
-                        if (card.image.isNotEmpty()) {
-                            Gap(12.dp)
-                            Photo(card.image, card.imageCredit, Modifier.width(72.dp), ratio = 1f, radius = 12.dp)
-                        }
+        // One panel holds the whole list, as on the design: rows, not cards.
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp).padding(bottom = 16.dp).glass(RoundedCornerShape(24.dp)).verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+            cards.forEach { (set, card) ->
+                Row(Modifier.fillMaxWidth().clickable { v.nav.go(Route.SetIntro(set.id)) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Cover(card.image, card.imageCredit, card.id, Modifier.width(48.dp), ratio = 1f, radius = 12.dp)
+                    Gap(14.dp)
+                    Column(Modifier.weight(1f)) {
+                        T(card.title, Type.listSerif, maxLines = 2)
+                        T(set.title, Type.small, colors.ink2, maxLines = 1)
                     }
+                    Gap(8.dp)
+                    Icon(if (tab == 0) Icons.kept else Icons.unclear, null, Modifier.size(18.dp), colors.ink)
                 }
             }
         }

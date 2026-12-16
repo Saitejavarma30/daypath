@@ -1,5 +1,10 @@
 package app.daypath.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,33 +60,48 @@ fun SetupKeyScreen(v: View) {
     var limit by rememberSaveable { mutableStateOf("200") }
     val clipboard = LocalClipboardManager.current
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
-    val provider = Provider.of(picked ?: Provider.ofKey(key)?.id ?: Provider.CLAUDE.id)
+    val read = Provider.ofKey(key)
+    val provider = Provider.of(picked ?: read?.id ?: Provider.CLAUDE.id)
     val valid = key.trim().length > 20
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Gap(56.dp)
-            Icon(Icons.mark(colors.ink, colors.train.main), null, Modifier.size(48.dp), Color.Unspecified)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            Gap(40.dp)
+            Presence(PresenceState.Idle, Area.MAIN, 160.dp)
             Gap(20.dp)
-            T("Add your first key", Type.display)
-            Gap(16.dp)
-            T("Daypath writes your reading sets, plans your sessions and searches for jobs with your own API key from Claude, Gemini or ChatGPT. It stays on this phone.", Type.bodyL, colors.ink2)
-            Gap(28.dp)
-            T("API key", Type.label, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-            Field(key, { key = it }, "Paste the key", Modifier.fillMaxWidth(), style = Type.mono, keyboard = keyKeys) {
-                IconBtn(Icons.paste, "Paste") { clipboard.getText()?.text?.let { key = it.trim() } }
+            T("Paste a key to begin", Type.display)
+            Gap(8.dp)
+            T("Daypath runs on your own Claude, Gemini or ChatGPT key. It stays on this phone.", Type.body, colors.ink2, align = androidx.compose.ui.text.style.TextAlign.Center)
+            Gap(20.dp)
+            Block {
+                T("API key", Type.small.copy(fontWeight = Type.label.fontWeight))
+                Gap(8.dp)
+                Field(key, { key = it }, "Paste the key", Modifier.fillMaxWidth(), style = Type.mono, keyboard = keyKeys) {
+                    IconBtn(Icons.paste, "Paste") { clipboard.getText()?.text?.let { key = it.trim() } }
+                }
+                Gap(10.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (read != null) {
+                        Icon(Icons.check, null, Modifier.size(14.dp), colors.ink)
+                        Gap(6.dp)
+                    }
+                    T(
+                        if (read != null) "Looks like a ${read.title} key. Wrong? Pick the right one." else "Whose key is it? Keys are made at ${provider.keysPage}.",
+                        Type.small, colors.ink2,
+                    )
+                }
+                Gap(10.dp)
+                ProviderChoice(provider) { picked = it.id }
+                Gap(14.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("Monthly limit", Type.small, colors.ink, Modifier.weight(1f))
+                    Field(limit, { limit = it }, "200", Modifier.width(128.dp), style = Type.mono, prefix = "$", keyboard = moneyKeys)
+                }
             }
-            Gap(10.dp)
-            ProviderChoice(provider) { picked = it.id }
-            T("Keys are made at ${provider.keysPage}.", Type.small, colors.ink3, Modifier.padding(start = 4.dp, top = 8.dp))
-            Gap(20.dp)
-            T("Monthly limit for this key", Type.label, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-            Field(limit, { limit = it }, "200", Modifier.fillMaxWidth(), prefix = "$", keyboard = moneyKeys)
-            T("Daypath stops using this key once it has spent this much in a month, and moves to the next one.", Type.small, colors.ink3, Modifier.padding(start = 4.dp, top = 8.dp))
-            Gap(20.dp)
-            T("After this there is nothing to set up. Reading starts on AI and photography, training on a machine-based plan for VO2 max, and a first job search runs. Change any of it by telling the chat.", Type.body, colors.ink2)
+            Gap(12.dp)
+            T("Nothing else to set up. Reading starts on AI and photography, training on machines for VO2 max, and a first job search runs. Change any of it by telling the chat.", Type.small, colors.ink2, Modifier.padding(horizontal = 4.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
+            Gap(12.dp)
         }
-        Filled("Continue", colors.ink, { v.act.addKey("", key, limit.toDoubleOrNull() ?: 200.0, provider) }, Modifier.fillMaxWidth(), ink = colors.onInk, enabled = valid, height = 56.dp)
-        T("You can add more keys later.", Type.small, colors.ink3, Modifier.fillMaxWidth().padding(vertical = 14.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
+        Filled("Start", colors.ink, { v.act.addKey("", key, limit.toDoubleOrNull() ?: 200.0, provider) }, Modifier.fillMaxWidth().padding(bottom = 16.dp), ink = colors.onInk, enabled = valid, height = 52.dp)
     }
 }
 
@@ -90,7 +110,7 @@ fun SettingsScreen(v: View) {
     val now = System.currentTimeMillis()
     val month = KeyPool.monthOf(now)
     val keys = KeyPool.rollMonth(v.s.keys, month)
-    val inUse = KeyPool.usable(v.s, now).firstOrNull()?.id
+    val inUse = KeyPool.next(v.s, now)?.id
     var adding by remember { mutableStateOf(false) }
     var editingCap by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -99,9 +119,9 @@ fun SettingsScreen(v: View) {
             Row(Modifier.padding(start = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     T("API keys", Type.title)
-                    T("Tried in order, top first.", Type.small, colors.ink3)
+                    T("Used in this order. If one stops, the next one from the same company takes over.", Type.small, colors.ink2)
                 }
-                Plain("Add key", colors.jobs.main, { adding = true }, icon = Icons.plus)
+                Plain("Add key", colors.ink, { adding = true }, icon = Icons.plus)
             }
             keys.forEachIndexed { i, key ->
                 KeyCard(v, i, key, now, inUse == key.id)
@@ -109,7 +129,7 @@ fun SettingsScreen(v: View) {
             }
             Gap(6.dp)
             val spent = Actions.spentThisMonth(v.s)
-            Block(radius = 18.dp, onClick = { editingCap = true }) {
+            Block(onClick = { editingCap = true }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T("Total monthly cap", Type.title, modifier = Modifier.weight(1f))
                     T(usd(v.s.totalLimitUsd), Type.title)
@@ -120,7 +140,7 @@ fun SettingsScreen(v: View) {
                 T("${usd(spent)} spent across all keys this month. Everything pauses at the cap. Tap to change it. Figures are estimates from list prices.", Type.small, colors.ink2)
             }
             Gap(16.dp)
-            Block(radius = 18.dp) {
+            Block() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         T("Background refresh", Type.title)
@@ -129,24 +149,19 @@ fun SettingsScreen(v: View) {
                     Gap(12.dp)
                     Switch(
                         v.s.backgroundRefresh, { v.act.setBackgroundRefresh(it) },
-                        colors = SwitchDefaults.colors(checkedTrackColor = colors.ink, checkedThumbColor = colors.onInk, uncheckedTrackColor = colors.surface3, uncheckedThumbColor = colors.ink3, uncheckedBorderColor = colors.outline2),
+                        colors = SwitchDefaults.colors(checkedTrackColor = colors.ink, checkedThumbColor = colors.onInk, uncheckedTrackColor = colors.surface3, uncheckedThumbColor = colors.ink2, uncheckedBorderColor = colors.outline2),
                     )
                 }
             }
             Gap(16.dp)
-            Block(radius = 18.dp) {
+            Block() {
                 T("Appearance", Type.title)
                 Gap(10.dp)
-                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                    listOf("system" to "Same as phone", "light" to "Light", "dark" to "Dark").forEach { (id, label) ->
-                        if (v.s.theme == id) Filled(label, colors.ink, {}, Modifier.weight(1f), ink = colors.onInk)
-                        else Outlined(label, { v.act.setTheme(id) }, Modifier.weight(1f))
-                    }
-                }
+                Segments(listOf("system" to "Same as phone", "light" to "Light", "dark" to "Dark"), v.s.theme) { v.act.setTheme(it) }
             }
             Gap(24.dp)
             T("What Daypath works from", Type.title, modifier = Modifier.padding(start = 4.dp))
-            T("Nothing to fill in here. Tell the chat and it rewrites these.", Type.small, colors.ink3, Modifier.padding(start = 4.dp, bottom = 8.dp))
+            T("Read-only. Change any of it by telling the thread.", Type.small, colors.ink2, Modifier.padding(start = 4.dp, bottom = 8.dp))
             val p = v.s.profile
             Known(v, Area.READ, listOf(p.readingTopics, p.readingLevel))
             Gap(10.dp)
@@ -168,12 +183,12 @@ fun SettingsScreen(v: View) {
 
 @Composable
 private fun Known(v: View, area: Area, lines: List<String>) {
-    Block(radius = 18.dp, onClick = { v.nav.go(Route.Thread(area)) }) {
+    Block(onClick = { v.nav.go(Route.Thread(area)) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AreaTile(area, 28.dp)
-            Gap(10.dp)
+            AreaDot(area)
+            Gap(8.dp)
             T(area.title, Type.label, modifier = Modifier.weight(1f))
-            T("Change in chat", Type.small, colors.tone(area).main)
+            T("Change in chat", Type.small.copy(fontWeight = Type.label.fontWeight), colors.tone(area).onSoft)
         }
         lines.filter { it.isNotBlank() }.forEach {
             Gap(8.dp)
@@ -191,12 +206,12 @@ private fun KeyCard(v: View, index: Int, key: KeySlot, now: Long, inUse: Boolean
     val full = key.spentUsd >= key.limitUsd
     val clipboard = LocalClipboardManager.current
     val secret = remember(key.id, replacing) { v.act.keyText(key.id) }
-    Block(radius = 18.dp) {
+    Block() {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            T("${index + 1}", Type.mono, colors.ink3, Modifier.width(24.dp))
-            T(key.label, Type.title, maxLines = 1)
-            Gap(6.dp)
-            T(Provider.of(key.provider).title, Type.small, colors.ink3)
+            T("${index + 1}", Type.mono, colors.ink2, Modifier.width(24.dp))
+            ProviderMark(Provider.of(key.provider), 20.dp)
+            Gap(10.dp)
+            T(key.label, Type.label, maxLines = 1)
             Gap(8.dp)
             when {
                 blocked -> StatusChip(Status.FAILED, colors.jobs, "Paused")
@@ -207,7 +222,7 @@ private fun KeyCard(v: View, index: Int, key: KeySlot, now: Long, inUse: Boolean
             Fill()
             Box {
                 IconBtn(Icons.more, "Key options") { menu = true }
-                DropdownMenu(menu, { menu = false }, containerColor = colors.surface) {
+                DropdownMenu(menu, { menu = false }, containerColor = colors.paper) {
                     @Composable fun item(text: String, action: () -> Unit) =
                         DropdownMenuItem({ T(text, Type.bodyL, colors.ink) }, { menu = false; action() })
                     if (index > 0) item("Move up") { v.act.moveKeyUp(key.id) }
@@ -219,13 +234,13 @@ private fun KeyCard(v: View, index: Int, key: KeySlot, now: Long, inUse: Boolean
                 }
             }
         }
-        SelectionContainer { T(secret.ifEmpty { "The saved key could not be read. Replace it." }, Type.mono, colors.ink2, Modifier.padding(start = 24.dp)) }
+        SelectionContainer { T(secret.ifEmpty { "The saved key could not be read. Replace it." }, Type.monoSmall, colors.ink, Modifier.padding(start = 24.dp)) }
         Gap(10.dp)
         Bar((key.spentUsd / key.limitUsd.coerceAtLeast(0.01)).toFloat(), if (full || blocked) colors.error else colors.jobs.main, Modifier.padding(start = 24.dp))
         Gap(8.dp)
         Row(Modifier.padding(start = 24.dp)) {
-            T("${usd(key.spentUsd)} of ${usd(key.limitUsd)} this month", Type.small, colors.ink2, Modifier.weight(1f))
-            T("${(key.spentUsd / key.limitUsd.coerceAtLeast(0.01) * 100).toInt().coerceAtMost(100)}%", Type.small, colors.ink3)
+            T("${usd(key.spentUsd)} of ${usd(key.limitUsd)}", Type.monoSmall, colors.ink, Modifier.weight(1f))
+            T("this month", Type.small, colors.ink2)
         }
         if (blocked) T(key.blockedWhy.replaceFirstChar { it.uppercase() } + ".", Type.small, colors.error, Modifier.padding(start = 24.dp, top = 6.dp))
     }
@@ -242,8 +257,8 @@ private fun KeyCard(v: View, index: Int, key: KeySlot, now: Long, inUse: Boolean
 @Composable
 private fun Sheet(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onClose) {
-        Column(Modifier.clip(RoundedCornerShape(28.dp)).background(colors.surface).padding(20.dp)) {
-            T(title, Type.headline, colors.ink)
+        Column(Modifier.clip(RoundedCornerShape(28.dp)).background(colors.bg).border(1.dp, colors.outline, RoundedCornerShape(28.dp)).padding(20.dp)) {
+            T(title, Type.titleL, colors.ink)
             Gap(16.dp)
             content()
         }
@@ -285,10 +300,25 @@ private fun KeyDialog(title: String, confirm: String, showLabel: Boolean, onClos
 /** Whose key it is. The app reads this off the key where it can; this is for when it cannot. */
 @Composable
 private fun ProviderChoice(selected: Provider, onSelect: (Provider) -> Unit) {
-    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-        Provider.entries.forEach { provider ->
-            if (provider == selected) Filled(provider.title, colors.ink, {}, Modifier.weight(1f), ink = colors.onInk, height = 40.dp)
-            else Outlined(provider.title, { onSelect(provider) }, Modifier.weight(1f), height = 40.dp)
+    Segments(Provider.entries.map { it.id to it.title }, selected.id, mark = { ProviderMark(Provider.of(it), 16.dp) }) { onSelect(Provider.of(it)) }
+}
+
+/** A few choices in one pill, the chosen one raised. */
+@Composable
+private fun Segments(choices: List<Pair<String, String>>, selected: String, mark: (@Composable (String) -> Unit)? = null, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(colors.field).border(1.dp, colors.outline, CircleShape).padding(4.dp)) {
+        choices.forEach { (id, label) ->
+            val on = id == selected
+            Row(
+                Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(if (on) colors.paper else Color.Transparent).clickable(role = androidx.compose.ui.semantics.Role.RadioButton) { onSelect(id) },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+            ) {
+                if (mark != null) {
+                    mark(id)
+                    Gap(6.dp)
+                }
+                T(label, if (on) Type.body.copy(fontWeight = Type.label.fontWeight) else Type.body, if (on) colors.ink else colors.ink2, maxLines = 1)
+            }
         }
     }
 }

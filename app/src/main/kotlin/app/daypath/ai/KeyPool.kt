@@ -32,12 +32,17 @@ object KeyPool {
         return keys.filter { it.spentUsd < it.limitUsd && it.blockedUntil <= now }
     }
 
-    /** The key the next request goes to: the first usable key for the chosen model's
-     *  company, and failing that the first usable key of any other. */
+    /** The key the next request goes to: the first usable key of the chosen model's
+     *  company. A key from another company is never picked here; see [backup]. */
     fun next(state: AppState, now: Long): KeySlot? {
-        val keys = usable(state, now)
         val wanted = Provider.ofModel(state.profile.model).id
-        return keys.firstOrNull { it.provider == wanted } ?: keys.firstOrNull()
+        return usable(state, now).firstOrNull { it.provider == wanted }
+    }
+
+    /** A usable key from a different company, to offer when the chosen one has none left. */
+    fun backup(state: AppState, now: Long): KeySlot? {
+        val wanted = Provider.ofModel(state.profile.model).id
+        return usable(state, now).firstOrNull { it.provider != wanted }
     }
 
     /** The model a key is used with: the chosen one when it is that company's, otherwise
@@ -66,6 +71,14 @@ object KeyPool {
             keys.isEmpty() -> "Add an API key in Settings first."
             totalSpent(keys, month) >= state.totalLimitUsd ->
                 "This month's total limit of " + cap + " USD is used up."
+            backup(state, now) != null -> {
+                val wanted = Provider.ofModel(state.profile.model)
+                val mine = keys.filter { it.provider == wanted.id }
+                if (mine.isEmpty()) "There is no ${wanted.title} key, and the chosen model is one of ${wanted.title}'s."
+                else "No ${wanted.title} key can be used right now. " + mine.joinToString(" ") { k ->
+                    if (k.blockedUntil > now) k.label + ": " + k.blockedWhy + "." else k.label + ": monthly limit reached."
+                }
+            }
             else -> "No key can be used right now. " + keys.joinToString(" ") { k ->
                 if (k.blockedUntil > now) k.label + ": " + k.blockedWhy + "."
                 else k.label + ": monthly limit reached."

@@ -245,6 +245,12 @@ object Prompts {
             appendLine("Where they said things are:")
             s.places.take(80).forEach { appendLine("- ${it.item}: ${it.place} (noted ${Planner.daysBetween(it.at, now)} days ago)") }
         }
+        if (s.dailies.isNotEmpty()) {
+            val day = app.daypath.data.Daily.today(now)
+            appendLine()
+            appendLine("Daily items, with today's count:")
+            s.dailies.forEach { appendLine("- ${it.name}: ${it.count(day)} of ${it.goal} ${it.unit}".trimEnd() + if (it.auto.isNotEmpty()) " (the app ticks this itself)" else "") }
+        }
         if (s.logs.isNotEmpty()) {
             appendLine()
             appendLine("Trackers, latest entry first:")
@@ -330,6 +336,14 @@ object Schemas {
     )
     val completeTodo = obj("text" to str("The open item, as it is written on the list"))
     val rememberPlace = obj("item" to str("The thing, for example Keys or Passport"), "place" to str("Where it is"))
+    private fun int(description: String): Map<String, Any> = mapOf("type" to "integer", "description" to description)
+    val addDaily = obj(
+        "name" to str("Short name, for example Water, Stretch or Read one set"),
+        "goal" to int("How many times or units a day. 1 makes a tick box."),
+        "unit" to str("What is counted, for example glasses or minutes, or an empty string for a tick box"),
+    )
+    val logDaily = obj("name" to str("The daily item, as it is named in their list"), "count" to int("How much to add. 1 for a tick."))
+
     val logTracker = obj(
         "tracker" to str("Name of the tracker, reusing an existing one where it fits, for example Water or Weight"),
         "value" to str("The amount with its unit, for example 2 glasses or 72.4 kg"),

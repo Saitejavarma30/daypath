@@ -80,22 +80,41 @@ that way. The design is the reference; where a general sign above disagrees with
 design wins, because it was chosen on purpose. Change this section when the owner changes
 the design.
 
-- Colour: warm paper background with near-black ink, inverse at night. Three area colours
-  and no others: Moss for Read, Ember for Train, Ink blue for Jobs, each with a soft fill.
-  Red only for errors. All tokens are in `ui/Theme.kt`; no colour literals in screens.
-- Type: Newsreader for headlines and reading cards, Inter for the interface, JetBrains Mono
-  for sets, reps, loads and key text. Sentence case everywhere.
-- Shape: radii from the scale 6, 10, 14, 16, 18, 20, 24, 28 dp. Cards have a 1 dp outline;
-  shadow only on the reading card, the open exercise and floating buttons, 6 dp at most.
-  No card inside a card.
-- Icons: the app's own stroke set in `ui/Icons.kt`. No emoji, no sparkle icons.
-- States: every area shows one of ready, working, failed or nothing yet, in words. Work in
-  progress lists its steps. A failure names the reason and offers Retry.
+- The design is the glass design from the designer's handoff pack (December 2026),
+  with Daybreak as the mark. Glass, soft colour behind it and a moving mark are signs of a
+  machine-made product when they are sprinkled on; here they are the whole system and are
+  kept to the few places below.
+- Colour: a warm grey ground with near-black ink, inverse at night. Each area tints the
+  whole screen: Read is ink on warm paper, Train is ember, Jobs is steel blue, Chat and
+  Home are warm grey. Red only for errors. All tokens are in `ui/Theme.kt`; no colour
+  literals in screens.
+- Glass: one level only. A panel is a translucent fill with a light edge (`Modifier.glass`,
+  `Block`). Never a panel inside a panel; rows inside a panel are plain. There is no
+  backdrop blur.
+- Gradients: only the three slow pools of the area's colour behind each screen
+  (`GlowBackground`) and the presence orb. Nowhere else, and never on text or buttons.
+- The presence (`ui/Presence.kt`) is the assistant: idle, listening, thinking, speaking,
+  done, failed. It is the only thing that moves by itself, it stands still when the phone
+  asks for less motion, and it is never used as decoration: wherever it appears it says
+  what the assistant is doing there.
+- Type: Newsreader for headlines and reading cards (26 sp at most), Inter for the
+  interface (14 and 13 sp body, 12 sp secondary), JetBrains Mono for sets, reps, loads,
+  counts and key text. Sentence case everywhere.
+- Shape: pills for buttons, chips, tabs and message fields; panels 24 dp, the reading card
+  28 dp, sheets 30 dp at the top, fields 16 to 18 dp. Shadow only on floating things (the
+  search button, the selection menu), 6 dp at most.
+- Icons: the app's own stroke set in `ui/Icons.kt`. No emoji, no sparkle icons. Company
+  marks are plain letters of our own, not the companies' logos.
+- States: every area shows one of ready, working, failed, nothing yet or offline, in words.
+  Work in progress lists its steps. A failure names the reason and offers Retry. A key
+  from another company is offered, never used without asking.
 - Chips and badges carry state or a number. None are decoration.
-- Pictures: real photos or diagrams only (Wikipedia lead images, Free Exercise DB). No
-  generated art, no stock illustration.
+- Pictures: real photos or diagrams (Wikipedia lead images, Free Exercise DB). Where a set
+  or card has none, a plain line drawing from a fixed set of four stands in, so nothing
+  is left blank. No generated art, no stock illustration.
 - No setup forms. Defaults are filled in and the chat changes them.
 - Voice: short and plain, second person, no exclamation marks, no cheerleading. Numbers and
   units instead of adjectives.
 
-`tools/ai_tells.py` enforces the radius scale and the shadow limit.
+`tools/ai_tells.py` enforces the radius scale and the shadow limit, and flags every gradient,
+blur and looping animation. The few allowed ones carry a `tells-ok:` comment with the reason.

@@ -20,6 +20,10 @@ data class AppState(
     val todos: List<Todo> = emptyList(),
     val places: List<Place> = emptyList(),
     val logs: List<LogEntry> = emptyList(),
+    /** Things done every day, ticked or counted on the Tracker page. */
+    val dailies: List<Daily> = Daily.starters(),
+    /** How many old openings the last clean-up took out of the job list. */
+    val jobsRemoved: Int = 0,
 ) {
     /** Sets not finished yet: the shelf to pick from. */
     val shelf: List<ReadingSet> get() = reading.filter { !it.finished }
@@ -162,6 +166,47 @@ data class Place(val id: String, val item: String, val place: String, val at: Lo
 /** One entry in a day-to-day tracker, such as water, weight or sleep. */
 @Serializable
 data class LogEntry(val id: String, val tracker: String, val value: String, val note: String, val at: Long)
+
+/** Something done every day, such as reading a set or drinking water. A goal of 1 is a
+ *  tick box; a higher goal is a counter. [marks] holds the count for each day it was done,
+ *  by day number, so the page can show the last seven days. */
+@Serializable
+data class Daily(
+    val id: String,
+    val name: String,
+    val goal: Int = 1,
+    val unit: String = "",
+    /** "read" or "train" when the app ticks it by itself; empty when the owner does. */
+    val auto: String = "",
+    val createdAt: Long = 0,
+    val marks: Map<Long, Int> = emptyMap(),
+) {
+    fun count(day: Long): Int = marks[day] ?: 0
+    fun met(day: Long): Boolean = count(day) >= goal
+
+    /** [by] more on [day]. A tick box that is ticked goes back to empty. */
+    fun marked(day: Long, by: Int = 1): Daily {
+        val next = if (goal <= 1 && by > 0 && met(day)) 0 else (count(day) + by).coerceAtLeast(0)
+        val all = if (next == 0) marks - day else marks + (day to next)
+        return copy(marks = all.filterKeys { it > day - KEEP_DAYS })
+    }
+
+    companion object {
+        const val KEEP_DAYS = 60
+        const val READ = "read"
+        const val TRAIN = "train"
+
+        fun today(now: Long = System.currentTimeMillis(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Long =
+            java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay()
+
+        /** What the page starts with, so it is useful before anything is added. */
+        fun starters(): List<Daily> = listOf(
+            Daily("read", "Read one set", auto = READ),
+            Daily("train", "Gym session", auto = TRAIN),
+            Daily("water", "Water", goal = 8, unit = "glasses"),
+        )
+    }
+}
 
 /** One API key. The secret itself is kept apart, encrypted; this is the bookkeeping. */
 @Serializable

@@ -27,6 +27,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import app.daypath.Route
 import app.daypath.Tasks
 import app.daypath.View
@@ -40,26 +51,33 @@ fun JobsScreen(v: View) {
     val groups = listOf(JobStatus.NEW, JobStatus.SAVED, JobStatus.APPLIED).map { status -> v.s.jobs.filter { it.status == status } }
     val run = v.running[Tasks.JOBS]
     val error = v.errors[Tasks.JOBS]
-    val sources = v.s.jobs.map { it.source }.filter { it.isNotBlank() }.distinct().take(3)
+    val online = rememberOnline()
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             TopBar(
                 "Jobs",
                 when {
-                    run != null -> "Searching now"
-                    sources.isNotEmpty() -> "Last search: ${sources.joinToString(", ")}"
-                    else -> "Looking for ${v.s.profile.jobTitles}"
+                    run != null -> "Searching for new openings"
+                    tab == 2 -> "What you've applied to"
+                    else -> "US contract roles · posted in the last 3 days"
                 },
+                area = Area.JOBS,
             ) { IconBtn(Icons.chat, "Change what is searched") { v.nav.go(Route.Thread(Area.JOBS)) } }
+            Gap(8.dp)
             CountTabs(listOf("New" to groups[0].size, "Saved" to groups[1].size, "Applied" to groups[2].size), tab, colors.jobs) { tab = it }
             val interviews = groups[2].count { it.interviewed }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!online) item("offline") { OfflineNote("You're offline. The list here still works. Searching waits until you are back.") }
+                if (tab == 0 && v.s.jobsRemoved > 0 && run == null) item("removed") {
+                    T(
+                        if (v.s.jobsRemoved == 1) "1 unapplied opening older than 15 days was removed." else "${v.s.jobsRemoved} unapplied openings older than 15 days were removed.",
+                        Type.small, colors.ink2, Modifier.padding(horizontal = 4.dp),
+                    )
+                }
                 if (run != null && tab == 0) item("run") {
-                    StepsCard("Searching", run, colors.jobs, "Your current list stays until the new one is ready.", onStop = { Tasks.stop(Tasks.JOBS) })
+                    StepsCard("Searching the portals", run, colors.jobs, "Your current list stays until the new one is ready.", onStop = { Tasks.stop(Tasks.JOBS) }, area = Area.JOBS)
                 }
-                if (error != null && run == null && tab == 0) item("error") {
-                    FailCard("The search failed", error, { v.act.searchJobs() }, { v.nav.go(Route.Settings) })
-                }
+                if (error != null && run == null && tab == 0) item("error") { FailCard(v, Tasks.JOBS, "The search failed") }
                 if (groups[tab].isEmpty() && !(tab == 0 && (run != null || error != null))) item("empty") {
                     when (tab) {
                         0 -> Empty(Area.JOBS, Icons.search, "No new openings", "Looking for ${v.s.profile.jobTitles}. ${v.s.profile.jobLocations}. Only postings from the last 3 days are listed. Tell the Jobs chat to change any of this.")
@@ -70,40 +88,78 @@ fun JobsScreen(v: View) {
                     }
                 }
                 if (tab == 2 && groups[2].isNotEmpty()) item("count") {
-                    T("$interviews of ${groups[2].size} interviews given", Type.small, colors.ink3, Modifier.padding(horizontal = 4.dp))
+                    T("$interviews of ${groups[2].size} interviews given", Type.small, colors.ink2, Modifier.padding(horizontal = 4.dp))
                 }
-                items(groups[tab], key = { it.id }) { job -> JobCard(v, job) }
+                items(groups[tab], key = { it.id }) { job -> SwipeAway({ v.act.setJobStatus(job.id, JobStatus.HIDDEN) }) { JobCard(v, job) } }
                 if (groups[tab].isNotEmpty()) item("note") {
-                    T("Openings you did not apply to or save are removed 15 days after they were found.", Type.small, colors.ink3, Modifier.padding(horizontal = 4.dp))
+                    T("Swipe an opening left to delete it. Ones you did not apply to or save go by themselves 15 days after they were found.", Type.small, colors.ink2, Modifier.padding(horizontal = 4.dp))
                 }
             }
         }
         if (run == null) {
-            Filled("Search now", colors.jobs.main, { tab = 0; v.act.searchJobs() }, Modifier.align(Alignment.BottomEnd).padding(16.dp).shadow(6.dp, RoundedCornerShape(18.dp)), icon = Icons.search, height = 56.dp)
+            Filled("Search now", colors.jobs.main, { tab = 0; v.act.searchJobs() }, Modifier.align(Alignment.BottomEnd).padding(16.dp).shadow(6.dp, CircleShape), icon = Icons.search, height = 52.dp, enabled = online)
         }
     }
+}
+
+/** Swiping the card left deletes it. The red behind it says so before the finger lifts. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeAway(onDelete: () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
+        if (value == SwipeToDismissBoxValue.EndToStart) onDelete()
+        value == SwipeToDismissBoxValue.EndToStart
+    })
+    SwipeToDismissBox(
+        state, enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            val shape = RoundedCornerShape(24.dp)
+            // Drawn only while the card is being pulled, so it never shows through the glass at rest.
+            if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) Box(Modifier.fillMaxSize().clip(shape).background(colors.errorSoft).padding(end = 22.dp), Alignment.CenterEnd) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.trash, null, Modifier.size(20.dp), colors.onErrorSoft)
+                    Gap(4.dp)
+                    T("Delete", Type.chip, colors.onErrorSoft)
+                }
+            }
+        },
+    ) { content() }
 }
 
 @Composable
 private fun JobCard(v: View, job: Job) {
     val context = LocalContext.current
-    Block(radius = 18.dp) {
-        T(job.title, Type.title)
+    Block(padding = PaddingValues(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 6.dp)) {
+        T(job.title, Type.title, modifier = Modifier.padding(end = 8.dp))
         Gap(2.dp)
         T(job.company, Type.body, colors.ink2)
         Gap(4.dp)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.location, null, Modifier.size(14.dp), colors.ink3)
+            Icon(Icons.location, null, Modifier.size(14.dp), colors.ink2)
             Gap(4.dp)
-            T(listOf(job.location, job.source, job.posted).filter { it.isNotBlank() }.joinToString(" · "), Type.small, colors.ink3, maxLines = 1)
+            T(listOf(job.location, job.source, job.posted).filter { it.isNotBlank() }.joinToString(" · "), Type.small, colors.ink2, maxLines = 1)
         }
-        if (job.fit.isNotBlank()) {
-            Gap(10.dp)
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.jobs.soft).padding(10.dp)) {
-                T(job.fit, Type.body, colors.jobs.onSoft)
+        job.fit.split("\n").map { it.trim().trimStart('-', '•', ' ') }.filter { it.isNotEmpty() }.forEach { line ->
+            Row(Modifier.padding(top = 10.dp, end = 8.dp)) {
+                Box(Modifier.padding(top = 7.dp).size(5.dp).clip(CircleShape).background(colors.jobs.main))
+                Gap(10.dp)
+                T(line, Type.body, colors.ink)
             }
         }
-        Gap(4.dp)
+        if (job.status == JobStatus.APPLIED) {
+            Gap(12.dp)
+            Row(Modifier.fillMaxWidth().padding(end = 8.dp).height(48.dp).clip(CircleShape).background(colors.field).border(1.dp, colors.outline, CircleShape).padding(4.dp)) {
+                listOf("Interview given" to true, "Not given yet" to false).forEach { (label, given) ->
+                    val on = job.interviewed == given
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(if (on) colors.jobs.soft else Color.Transparent)
+                            .clickable(role = Role.RadioButton) { v.act.setInterviewed(job.id, given) },
+                        Alignment.Center,
+                    ) { T(label, if (on) Type.label else Type.body, if (on) colors.jobs.onSoft else colors.ink2) }
+                }
+            }
+        }
+        Gap(2.dp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Plain("Open", colors.jobs.main, {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(job.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -118,13 +174,6 @@ private fun JobCard(v: View, job: Job) {
                 v.act.setJobStatus(job.id, if (applied) JobStatus.NEW else JobStatus.APPLIED)
             }
             IconBtn(Icons.trash, "Delete this opening") { v.act.setJobStatus(job.id, JobStatus.HIDDEN) }
-        }
-        if (job.status == JobStatus.APPLIED) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                T("Interview", Type.label, colors.ink2, Modifier.weight(1f).padding(start = 12.dp))
-                if (job.interviewed) Tonal("Given", colors.jobs, { v.act.setInterviewed(job.id, false) }, icon = Icons.check)
-                else Outlined("Not given yet", { v.act.setInterviewed(job.id, true) })
-            }
         }
     }
 }

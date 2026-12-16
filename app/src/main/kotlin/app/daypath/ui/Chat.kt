@@ -19,7 +19,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import app.daypath.Run
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,35 +59,37 @@ private val starters = mapOf(
 @Composable
 fun ChatsScreen(v: View) {
     val revision by v.app.store.chatRevision.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Chat", "One main chat, and a thread for each area")
-        Area.entries.forEach { area ->
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        TopBar("Chat")
+        @Composable
+        fun row(area: Area) {
             val last = remember(revision, area) { v.app.store.lastMessage(area) }
             val run = v.running[Tasks.chat(area.id)]
-            Row(Modifier.fillMaxWidth().clickable { v.nav.go(Route.Thread(area)) }.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (area == Area.MAIN) {
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(colors.ink), Alignment.Center) {
-                        Icon(Icons.mark(colors.onInk, colors.train.main), null, Modifier.size(24.dp), androidx.compose.ui.graphics.Color.Unspecified)
-                    }
-                } else AreaTile(area, 44.dp)
+            Row(Modifier.fillMaxWidth().clickable { v.nav.go(Route.Thread(area)) }.padding(horizontal = 14.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Presence(if (run != null) PresenceState.Thinking else PresenceState.Idle, area, 40.dp)
                 Gap(14.dp)
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        T(if (area == Area.MAIN) "Main chat" else area.title, Type.title, modifier = Modifier.weight(1f))
-                        if (run != null) {
-                            Spinner(colors.tone(area).main, 12.dp)
+                        if (area != Area.MAIN) {
+                            AreaDot(area, 5.dp)
                             Gap(6.dp)
-                            T("Working", Type.small, colors.tone(area).main)
                         }
+                        T(if (area == Area.MAIN) "Main chat" else area.title, Type.label)
                     }
                     Gap(2.dp)
-                    T(run?.current ?: last?.text?.replace("\n", " ") ?: about.getValue(area), Type.body, colors.ink2, maxLines = 2)
+                    T(run?.current ?: last?.text?.replace("\n", " ") ?: about.getValue(area), Type.body, colors.ink2, maxLines = 1)
                 }
                 Gap(8.dp)
-                Icon(Icons.chevron, null, Modifier.size(20.dp), colors.ink3)
+                Icon(Icons.chevron, null, Modifier.size(18.dp), colors.ink2)
             }
-            Box(Modifier.fillMaxWidth().padding(start = 78.dp).height(1.dp).background(colors.outline))
         }
+        Block(padding = PaddingValues(vertical = 4.dp)) { row(Area.MAIN) }
+        T("Threads", Type.small, colors.ink2, Modifier.padding(start = 8.dp, top = 18.dp, bottom = 10.dp))
+        Block(padding = PaddingValues(vertical = 4.dp)) { Area.entries.filter { it != Area.MAIN }.forEach { row(it) } }
+        T(
+            "Each thread can do the work in its area: write a set, plan a session, search and add jobs, mark one applied, add to-dos, or remember where something is.",
+            Type.small, colors.ink2, Modifier.padding(start = 8.dp, end = 8.dp, top = 14.dp),
+        )
     }
 }
 
@@ -92,58 +100,97 @@ fun ThreadScreen(v: View, area: Area) {
     val task = Tasks.chat(area.id)
     val run = v.running[task]
     val error = v.errors[task]
-    val tone = colors.tone(area)
     val list = rememberLazyListState()
+    var quote by rememberSaveable(area) { mutableStateOf("") }
     LaunchedEffect(messages.size, run?.steps?.size, error) {
         val count = list.layoutInfo.totalItemsCount
         if (count > 0) list.animateScrollToItem(count - 1)
     }
     Column(Modifier.fillMaxSize()) {
-        TopBar(if (area == Area.MAIN) "Main chat" else "${area.title} chat", if (area == Area.MAIN) null else "Sees your main chat", onBack = { v.nav.back() }) {
+        TopBar(if (area == Area.MAIN) "Main chat" else area.title, if (area == Area.MAIN) null else "Thread · sees your main chat", onBack = { v.nav.back() }, area = area.takeIf { it != Area.MAIN }) {
             Row {
-                if (area != Area.MAIN) Plain("Open ${area.title}", tone.main, { v.nav.tab(Area.entries.indexOf(area)) }, icon = areaIcon(area))
-                if (messages.isNotEmpty() && run == null) IconBtn(Icons.close, "Clear this thread") { v.act.clearChat(area) }
+                if (area != Area.MAIN) IconBtn(areaIcon(area), "Open ${area.title}") { v.nav.tab(Area.entries.indexOf(area)) }
+                if (messages.isNotEmpty() && run == null) IconBtn(Icons.trash, "Clear this thread") { v.act.clearChat(area) }
             }
         }
         if (messages.isEmpty() && run == null) {
             Empty(area, areaIcon(area), if (area == Area.MAIN) "Ask or tell me anything" else "The ${area.title} thread", about.getValue(area), Modifier.weight(1f))
         } else {
             LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(messages, key = { it.id }) { m -> Bubble(v, m) }
-                if (run != null) item("run") {
-                    StepsCard("Working on it", run, tone, onStop = { Tasks.stop(task) }, modifier = Modifier.widthIn(max = 340.dp))
-                }
-                if (error != null && run == null) item("error") {
-                    FailCard("Couldn't answer", error, { v.act.answer(area) }, { v.nav.go(Route.Settings) })
-                }
+                items(messages, key = { it.id }) { m -> Bubble(v, m) { quote = it } }
+                if (run != null) item("run") { Thinking(area, run) { Tasks.stop(task) } }
+                if (error != null && run == null) item("error") { FailCard(v, task, "Couldn't answer") }
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
+        if (!rememberOnline()) OfflineNote("You're offline. Messages are answered when you are back.", Modifier.padding(horizontal = 16.dp))
         if (messages.isEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 starters.getValue(area).forEach { text -> Outlined(text, { v.act.ask(area, text) }, height = 40.dp) }
             }
         }
-        AskBar("Message", above = { ModelChip(v.s, v.act::setModel, v.act::loadModelLists) }) { text -> if (run == null) v.act.ask(area, text) }
+        AskBar(
+            when { quote.isNotEmpty() -> "Ask about it, or just send the quote"; area == Area.MAIN -> "Ask anything"; else -> "Message ${area.title}" },
+            allowEmpty = quote.isNotEmpty(),
+            above = {
+                ModelChip(v.s, v.act::setModel, v.act::loadModelLists)
+                if (quote.isNotEmpty()) {
+                    Gap(8.dp)
+                    QuoteLine(quote) { quote = "" }
+                }
+            },
+        ) { text ->
+            if (run == null) {
+                if (quote.isNotEmpty()) v.act.askAboutQuote(area, quote, text) else v.act.ask(area, text)
+                quote = ""
+            }
+        }
     }
 }
 
+/** The assistant at work in a thread: its orb thinking, with the named steps beside it. */
 @Composable
-private fun Bubble(v: View, m: ChatMessage) {
+fun Thinking(area: Area, run: Run, onStop: () -> Unit) {
+    Row(Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) { Steps(null, run, colors.tone(area), area) }
+        Plain("Stop", colors.ink, onStop, icon = Icons.stop)
+    }
+}
+
+/** One message. A reply carries the assistant's orb, and its words can be picked out
+ *  and asked about through [onQuote]. */
+@Composable
+fun Bubble(v: View, m: ChatMessage, onQuote: (String) -> Unit) {
     if (m.fromUser) {
-        Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
-            Box(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp)).background(colors.ink).padding(horizontal = 14.dp, vertical = 10.dp)) {
-                T(m.text, Type.bodyL, colors.onInk)
+        val (quote, text) = quoteOf(m.text)
+        Column(Modifier.fillMaxWidth().padding(start = 40.dp), horizontalAlignment = Alignment.End) {
+            if (quote.isNotEmpty()) QuoteLine(quote)
+            if (quote.isNotEmpty() && text.isNotEmpty()) Gap(6.dp)
+            if (text.isNotEmpty()) Box(Modifier.clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)).background(colors.ink).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                T(text, Type.bodyL, colors.onInk)
             }
         }
         return
     }
-    Column(Modifier.fillMaxWidth().padding(end = 32.dp)) {
-        SelectionContainer { T(m.text, Type.bodyL) }
-        val link = m.link
-        if (link != null) {
-            Gap(8.dp)
-            Tonal("Continue in ${link.title}", colors.tone(link), { v.nav.go(Route.Thread(link)) }, icon = areaIcon(link))
+    Row(Modifier.fillMaxWidth().padding(end = 24.dp)) {
+        Presence(PresenceState.Idle, m.area, 20.dp, Modifier.padding(top = 1.dp))
+        Gap(10.dp)
+        Column(Modifier.weight(1f)) {
+            Askable(m.area, onQuote) { T(m.text, Type.bodyL) }
+            val link = m.link
+            if (link != null) {
+                Gap(10.dp)
+                val tone = colors.tone(link)
+                Row(
+                    Modifier.height(40.dp).clip(CircleShape).background(tone.soft).clickable(role = Role.Button) { v.nav.go(Route.Thread(link)) }.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AreaDot(link, 6.dp)
+                    Gap(8.dp)
+                    T("Continue in ${link.title}", Type.label, tone.onSoft)
+                    Gap(8.dp)
+                    Icon(Icons.next, null, Modifier.size(16.dp), tone.onSoft)
+                }
+            }
         }
     }
 }

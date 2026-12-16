@@ -111,6 +111,19 @@ class Assistant(
                     actions.addLog(text("tracker"), text("value"), text("note"))
                     ToolOutcome("Logged.")
                 }
+                ADD_DAILY -> {
+                    onStep("Adding it to your daily items")
+                    val goal = (input["goal"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toInt() ?: 1
+                    val daily = actions.addDaily(text("name"), goal, text("unit")) ?: return ToolOutcome("It needs a name.", true)
+                    ToolOutcome("\"${daily.name}\" is on the Tracker page under Daily.")
+                }
+                LOG_DAILY -> {
+                    onStep("Marking it for today")
+                    val by = (input["count"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toInt() ?: 1
+                    val daily = actions.logDaily(text("name"), by) ?: return ToolOutcome("No daily item matches that. Add it with add_daily first if they want it kept.", true)
+                    val day = app.daypath.data.Daily.today()
+                    ToolOutcome(if (daily.goal <= 1) "Ticked for today: ${daily.name}." else "${daily.name}: ${daily.count(day)} of ${daily.goal} ${daily.unit}".trimEnd() + " today.")
+                }
                 ADD_JOBS -> {
                     onStep("Adding the openings to your list")
                     val added = planner.addJobs(input.toString())
@@ -146,6 +159,8 @@ class Assistant(
         const val COMPLETE_TODO = "complete_todo"
         const val REMEMBER_PLACE = "remember_place"
         const val LOG_TRACKER = "log_tracker"
+        const val ADD_DAILY = "add_daily"
+        const val LOG_DAILY = "log_daily"
         private const val MAX_TOOL_ROUNDS = 6
         private const val HISTORY = 40
         private const val MAIN_CONTEXT = 12
@@ -184,7 +199,9 @@ class Assistant(
             tool(ADD_TODO, "Add one thing to one of their to-do lists. Call it once per thing.", Schemas.addTodo),
             tool(COMPLETE_TODO, "Tick off an open to-do item they say is done.", Schemas.completeTodo),
             tool(REMEMBER_PLACE, "Note where they put something, replacing any earlier place for the same thing.", Schemas.rememberPlace),
-            tool(LOG_TRACKER, "Add an entry to a day-to-day tracker such as water, weight, sleep or spending.", Schemas.logTracker),
+            tool(LOG_TRACKER, "Add an entry to a tracker of numbers over time, such as weight, sleep or spending.", Schemas.logTracker),
+            tool(ADD_DAILY, "Add something they want to do every day to the Daily list on the Tracker page: a tick box, or a counter when it has a daily amount.", Schemas.addDaily),
+            tool(LOG_DAILY, "Mark one of their daily items for today: tick it, or add to its count.", Schemas.logDaily),
         ) + when (area) {
             Area.MAIN -> listOf(tool(HAND_OVER, "Move their latest message to the Read, Train or Jobs thread, where it is answered and the work is done. Ends your turn.", Schemas.handOver))
             Area.READ -> listOf(tool(WRITE_READING_SET, "Write one more set of reading cards on what they ask for and add it to their shelf. With replace_unfinished true, the unread and unsaved sets are cleared and a fresh shelf of ten is written instead.", Schemas.planRequest))

@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon_background">#1A1916</color>
-    <color name="bg">#F6F4EF</color>
-    <color name="surface">#FFFFFF</color>
-    <color name="ink">#1A1916</color>
-    <color name="ink_soft">#69645B</color>
-    <color name="on_ink">#F6F4EF</color>
-    <color name="read">#1E6A5A</color>
-    <color name="read_soft">#D7EDE6</color>
-    <color name="train">#B2421A</color>
-    <color name="train_soft">#FBE2D5</color>
-    <color name="jobs">#2D58B3</color>
-    <color name="jobs_soft">#DCE6FA</color>
+    <color name="bg">#F2F0EB</color>
+    <color name="surface">#EBFFFFFF</color>
+    <color name="glass_edge">#C7FFFFFF</color>
+    <color name="ink">#1A1A1E</color>
+    <color name="ink_soft">#45454C</color>
+    <color name="on_ink">#F7F6F2</color>
+    <color name="read_orb">#E4DED2</color>
+    <color name="read_sun">#1A1A1E</color>
+    <color name="train_orb">#F6C7AB</color>
+    <color name="train_sun">#AE451B</color>
+    <color name="jobs_orb">#C3DCEC</color>
+    <color name="jobs_sun">#1D5E8C</color>
+    <color name="main_orb">#DCD8D1</color>
+    <color name="main_sun">#AE451B</color>
 </resources>

@@ -33,9 +33,11 @@ class KeyPoolTest {
         assertEquals("g", KeyPool.next(state("gemini-3.8-flash"), now)!!.id)
         assertEquals("gemini-3.8-flash", KeyPool.modelFor(state("gemini-3.8-flash"), gemini))
         assertEquals("o", KeyPool.next(state("gpt-6-astra"), now)!!.id)
-        // With the chosen company's key used up, the next company's best model takes over.
+        // With the chosen company's key used up, nothing is picked: the other company's key is only offered.
         val spent = listOf(key("a", 200.0), gemini)
-        assertEquals("g", KeyPool.next(state("claude-opus-5-5", spent), now)!!.id)
+        assertEquals(null, KeyPool.next(state("claude-opus-5-5", spent), now))
+        assertEquals("g", KeyPool.backup(state("claude-opus-5-5", spent), now)!!.id)
+        assertTrue(KeyPool.whyNoneUsable(state("claude-opus-5-5", spent), now).startsWith("No Claude key can be used right now."))
         assertEquals("gemini-4-pro", KeyPool.modelFor(state("claude-opus-5-5", spent), gemini))
         assertEquals(listOf(Provider.CLAUDE, Provider.GEMINI, Provider.OPENAI), KeyPool.choices(state("x")).map { it.first })
         assertEquals(listOf(Provider.GEMINI), KeyPool.choices(state("x", listOf(gemini))).map { it.first })

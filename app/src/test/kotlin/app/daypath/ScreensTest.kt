@@ -15,9 +15,15 @@ import app.daypath.data.JobStatus
 import app.daypath.data.KeySlot
 import app.daypath.data.ReadingSet
 import app.daypath.data.Workout
+import androidx.compose.runtime.CompositionLocalProvider
 import app.daypath.ui.DaypathTheme
+import app.daypath.ui.LocalStill
 import app.daypath.ui.colors
 import com.github.takahirom.roborazzi.captureRoboImage
+import app.daypath.data.Daily
+import app.daypath.ui.quoteOf
+import app.daypath.ai.NeedsOtherCompany
+import app.daypath.Tasks
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -65,15 +71,31 @@ class ScreensTest {
                     Job("j3", "Senior Full-Stack Engineer, LLM Platform", "Tessellate", "Remote · United States", "https://example.invalid/3", "Wellfound", "Six-month contract. TypeScript and Python platform work across backend and frontend.", "3 days ago", 1), // tells-ok: sample job titles
                 ),
                 lastJobSearchAt = if (withWork) 5 else 0,
+                jobsRemoved = if (withWork) 3 else 0,
+                dailies = Daily.today().let { day ->
+                    listOf(
+                        Daily("stretch", "Stretch 10 min", marks = mapOf(day to 1, day - 1 to 1, day - 4 to 1)),
+                        Daily("read", "Read one set", auto = "read", marks = mapOf(day to 1, day - 2 to 1, day - 3 to 1, day - 5 to 1)),
+                        Daily("water", "Water", goal = 8, unit = "glasses", marks = mapOf(day to 5, day - 1 to 8, day - 2 to 8, day - 3 to 6)),
+                        Daily("walk", "Walk 30 min", marks = mapOf(day - 1 to 1, day - 2 to 1)),
+                    )
+                },
                 todos = if (!withWork) emptyList() else listOf(
                     Todo("t1", "To do", "Call the bank about the card", 1), Todo("t2", "To do", "Renew passport", 2),
                     Todo("t3", "Shopping", "Milk", 3), Todo("t4", "To do", "Book the dentist", 4, 9),
                 ),
                 places = if (!withWork) emptyList() else listOf(Place("keys", "Keys", "Top drawer of the desk", System.currentTimeMillis()), Place("passport", "Passport", "Blue folder, second shelf", System.currentTimeMillis() - 6 * 86_400_000L)),
-                logs = if (!withWork) emptyList() else listOf(LogEntry("l1", "Water", "2 glasses", "", System.currentTimeMillis()), LogEntry("l2", "Water", "1 glass", "", System.currentTimeMillis() - 86_400_000L), LogEntry("l3", "Weight", "72.4 kg", "after the gym", System.currentTimeMillis() - 2 * 86_400_000L)),
+                logs = if (!withWork) emptyList() else listOf(LogEntry("l1", "Weight", "74.2 kg", "", System.currentTimeMillis()), LogEntry("l2", "Weight", "74.8 kg", "", System.currentTimeMillis() - 86_400_000L), LogEntry("l3", "Weight", "72.4 kg", "after the gym", System.currentTimeMillis() - 2 * 86_400_000L)),
             )
         }
-        if (app.store.messages(Area.MAIN).isEmpty() && withWork) {
+        // Other tests share this store and task list; start from a clean slate.
+        Area.entries.forEach { app.store.clearChat(it); Tasks.clearError(Tasks.chat(it.id)) }
+        listOf(Tasks.READING, Tasks.WORKOUT, Tasks.JOBS).forEach(Tasks::clearError)
+        if (withWork) {
+            app.store.say(Area.READ, true, "On \"Why rerankers are slow on purpose\": \u201ccannot precompute anything\u201d\nwhy not?")
+            app.store.say(Area.READ, false, "Because the score depends on the query and the document read together. There is nothing to work out until the query arrives, so every one of the 50 documents is read fresh each time.")
+        }
+        if (withWork) {
             app.store.say(Area.MAIN, true, "short on time today")
             app.store.say(Area.MAIN, false, "The coach will cut session 12 to about 30 minutes.", link = Area.TRAIN)
             app.store.say(Area.MAIN, true, "what is a context window, in one line?")
@@ -83,7 +105,7 @@ class ScreensTest {
 
     private fun shot(name: String, dark: Boolean, nav: Nav) {
         captureRoboImage("build/shots/$name-${if (dark) "dark" else "light"}.png") {
-            DaypathTheme(dark) { Surface(Modifier.fillMaxSize(), color = colors.bg) { DaypathApp(app, nav) } }
+            DaypathTheme(dark) { CompositionLocalProvider(LocalStill provides true) { Surface(Modifier.fillMaxSize(), color = colors.bg) { DaypathApp(app, nav) } } }
         }
     }
 
@@ -93,6 +115,7 @@ class ScreensTest {
         shot("read", dark, Nav(Route.Read))
         shot("set", dark, Nav(Route.SetIntro("s5")))
         shot("reader", dark, Nav(Route.Reader("s5")))
+        shot("reader-answer", dark, Nav(Route.Reader("s5", answerFrom = 0)))
         shot("library", dark, Nav(Route.Library))
         shot("train", dark, Nav(Route.Train))
         shot("history", dark, Nav(Route.History))

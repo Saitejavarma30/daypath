@@ -1,6 +1,9 @@
 package app.daypath.ui
 
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import androidx.compose.runtime.DisposableEffect
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -89,11 +93,16 @@ fun areaIcon(area: Area): ImageVector = when (area) {
     Area.MAIN -> Icons.chat
 }
 
-/** A white block with a hairline edge: the list card of the design. */
+/** One level of glass: a translucent fill with a light edge. Never put one inside another. */
+@Composable
+fun Modifier.glass(shape: Shape, strong: Boolean = false): Modifier =
+    clip(shape).background(if (strong) colors.paper else colors.surface).border(1.dp, colors.outline, shape)
+
+/** A glass panel: the card of the design. */
 @Composable
 fun Block(
     modifier: Modifier = Modifier,
-    radius: Dp = 20.dp,
+    radius: Dp = 24.dp,
     fill: Color = colors.surface,
     padding: PaddingValues = PaddingValues(16.dp),
     onClick: (() -> Unit)? = null,
@@ -108,6 +117,10 @@ fun Block(
     )
 }
 
+/** The small dot that stands for an area wherever its name appears. */
+@Composable
+fun AreaDot(area: Area, size: Dp = 7.dp) = Box(Modifier.size(size).clip(CircleShape).background(colors.tone(area).let { if (area == Area.MAIN) it.main else it.main }))
+
 @Composable
 fun IconBtn(icon: ImageVector, label: String, tint: Color = colors.ink, onClick: () -> Unit) {
     Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick), Alignment.Center) {
@@ -120,7 +133,7 @@ private fun ButtonBase(
     text: String, fill: Color, ink: Color, onClick: () -> Unit, modifier: Modifier, icon: ImageVector?, enabled: Boolean,
     edge: Color = Color.Transparent, height: Dp = 48.dp, wide: Boolean = true,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = CircleShape
     Row(
         modifier.height(height).clip(shape).background(if (enabled) fill else colors.surface3).border(1.dp, edge, shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -129,7 +142,7 @@ private fun ButtonBase(
     ) {
         val tint = if (enabled) ink else colors.ink3
         if (icon != null) {
-            Icon(icon, null, Modifier.size(20.dp), tint)
+            Icon(icon, null, Modifier.size(18.dp), tint)
             Gap(8.dp)
         }
         T(text, Type.label, tint, maxLines = 1)
@@ -147,7 +160,7 @@ fun Tonal(text: String, tone: Tone, onClick: () -> Unit, modifier: Modifier = Mo
 
 @Composable
 fun Outlined(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, height: Dp = 48.dp) =
-    ButtonBase(text, colors.surface, colors.ink, onClick, modifier, icon, true, edge = colors.outline, height = height)
+    ButtonBase(text, colors.field, colors.ink, onClick, modifier, icon, true, edge = colors.outline, height = height)
 
 @Composable
 fun Plain(text: String, color: Color, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) =
@@ -155,7 +168,7 @@ fun Plain(text: String, color: Color, onClick: () -> Unit, modifier: Modifier = 
 
 @Composable
 fun Spinner(color: Color = colors.ink2, size: Dp = 14.dp) =
-    CircularProgressIndicator(Modifier.size(size), color = color, strokeWidth = 2.dp, trackColor = colors.outline, strokeCap = StrokeCap.Round)
+    CircularProgressIndicator(Modifier.size(size), color = color, strokeWidth = 2.dp, trackColor = colors.surface3, strokeCap = StrokeCap.Round)
 
 @Composable
 fun Bar(fraction: Float?, color: Color, modifier: Modifier = Modifier) {
@@ -167,21 +180,21 @@ fun Bar(fraction: Float?, color: Color, modifier: Modifier = Modifier) {
 enum class Status { READY, WORKING, FAILED, NOTHING }
 
 @Composable
-fun StatusChip(status: Status, tone: Tone, text: String? = null) {
+fun StatusChip(status: Status, tone: Tone, text: String? = null, area: Area? = null) {
     val (fill, ink) = when (status) {
-        Status.READY -> tone.soft to tone.onSoft
+        Status.WORKING -> tone.soft to tone.onSoft
         Status.FAILED -> colors.errorSoft to colors.onErrorSoft
-        else -> colors.surface2 to colors.ink2
+        else -> colors.surface2 to colors.ink
     }
-    Row(Modifier.height(24.dp).clip(RoundedCornerShape(8.dp)).background(fill).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.height(24.dp).clip(CircleShape).background(fill).padding(start = 8.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         when (status) {
-            Status.READY -> Box(Modifier.size(6.dp).clip(CircleShape).background(tone.main))
-            Status.WORKING -> Spinner(colors.ink2, 10.dp)
-            Status.FAILED -> Icon(Icons.alert, null, Modifier.size(14.dp), ink)
+            Status.READY -> Box(Modifier.size(6.dp).clip(CircleShape).background(colors.ink))
+            Status.WORKING -> if (area != null) Presence(PresenceState.Thinking, area, 16.dp) else Spinner(ink, 10.dp)
+            Status.FAILED -> Box(Modifier.size(6.dp).clip(CircleShape).background(colors.error))
             Status.NOTHING -> Box(Modifier.size(7.dp).border(1.5.dp, colors.ink3, CircleShape))
         }
         Gap(6.dp)
-        T(text ?: when (status) { Status.READY -> "Ready"; Status.WORKING -> "Working"; Status.FAILED -> "Failed"; Status.NOTHING -> "Nothing yet" }, Type.eyebrow.copy(letterSpacing = TextStyle.Default.letterSpacing), ink)
+        T(text ?: when (status) { Status.READY -> "Ready"; Status.WORKING -> "Working"; Status.FAILED -> "Failed"; Status.NOTHING -> "Nothing yet" }, Type.chip, ink)
     }
 }
 
@@ -189,51 +202,73 @@ fun StatusChip(status: Status, tone: Tone, text: String? = null) {
 @Composable
 fun AreaTag(area: Area) {
     val tone = colors.tone(area)
-    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(tone.soft).padding(horizontal = 7.dp, vertical = 3.dp)) {
-        T(area.title, Type.eyebrow.copy(letterSpacing = TextStyle.Default.letterSpacing), tone.onSoft)
+    Box(Modifier.clip(CircleShape).background(tone.soft).padding(horizontal = 8.dp, vertical = 3.dp)) {
+        T(area.title, Type.chip, tone.onSoft)
     }
 }
 
-/** The 32 dp tile with an area's icon. */
+/** The assistant standing in an area: its orb at rest. */
 @Composable
-fun AreaTile(area: Area, size: Dp = 32.dp) {
-    val tone = colors.tone(area)
-    Box(Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(tone.soft), Alignment.Center) {
-        Icon(areaIcon(area), null, Modifier.size(size * 0.58f), tone.main)
-    }
-}
+fun AreaTile(area: Area, size: Dp = 32.dp) = Presence(PresenceState.Idle, area, size)
 
 /** Work in progress, in plain words: what is finished, what is under way, and a way to stop it. */
 @Composable
-fun StepsCard(title: String, run: Run, tone: Tone, footer: String? = null, onStop: (() -> Unit)? = null, modifier: Modifier = Modifier) {
-    Block(modifier, radius = 18.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Spinner(tone.main, 16.dp)
-            Gap(10.dp)
-            T(title, Type.label, modifier = Modifier.weight(1f))
-            if (onStop != null) Plain("Stop", colors.ink, onStop, icon = Icons.stop)
-        }
-        run.steps.forEachIndexed { i, step ->
-            val current = i == run.steps.lastIndex
-            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (current) Spinner(tone.main, 16.dp) else Icon(Icons.check, null, Modifier.size(16.dp), tone.main)
-                Gap(12.dp)
-                T(step, if (current) Type.label else Type.body, if (current) colors.ink else colors.ink2)
+fun StepsCard(title: String, run: Run, tone: Tone, footer: String? = null, onStop: (() -> Unit)? = null, modifier: Modifier = Modifier, area: Area = Area.MAIN) {
+    Block(modifier) { Steps(title, run, tone, area, footer, onStop) }
+}
+
+/** The steps alone, for use inside a panel that is already glass. */
+@Composable
+fun Steps(title: String?, run: Run, tone: Tone, area: Area, footer: String? = null, onStop: (() -> Unit)? = null) {
+    if (title != null) Row(verticalAlignment = Alignment.CenterVertically) {
+        T(title, Type.title, modifier = Modifier.weight(1f))
+        if (onStop != null) Plain("Stop", colors.ink, onStop, icon = Icons.stop)
+    }
+    run.steps.forEachIndexed { i, step ->
+        val current = i == run.steps.lastIndex
+        Row(Modifier.padding(top = if (i == 0 && title == null) 0.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(20.dp), Alignment.Center) {
+                if (current) Presence(PresenceState.Thinking, area, 20.dp) else Icon(Icons.check, null, Modifier.size(16.dp), tone.main)
             }
+            Gap(10.dp)
+            T(step, if (current) Type.body.copy(fontWeight = Type.label.fontWeight) else Type.body, if (current) colors.ink else colors.ink2)
         }
-        if (footer != null) {
-            Gap(12.dp)
-            T(footer, Type.small, colors.ink3)
-        }
+    }
+    if (footer != null) {
+        Gap(10.dp)
+        T(footer, Type.small, colors.ink3)
     }
 }
 
 /** A failure said plainly, with the way out next to it. */
 @Composable
 fun FailCard(title: String, reason: String, onRetry: () -> Unit, onKeys: (() -> Unit)? = null, modifier: Modifier = Modifier) {
-    Block(modifier, radius = 18.dp) {
+    Block(modifier) { Fail(title, reason, onRetry, onKeys) }
+}
+
+/** The failure of one piece of work. When only a key from another company could do it,
+ *  this asks before using that key. */
+@Composable
+fun FailCard(v: app.daypath.View, task: String, title: String, modifier: Modifier = Modifier) {
+    Block(modifier) { Fail(v, task, title) }
+}
+
+@Composable
+fun Fail(v: app.daypath.View, task: String, title: String) {
+    val backup = v.backups[task]
+    Fail(
+        title, v.errors[task].orEmpty() + if (backup != null) " \"${backup.second}\" is from another company. It is used only if you say so." else "",
+        { v.act.retry(task) }, { v.nav.go(app.daypath.Route.Settings) },
+        backup?.let { (id, label) -> "Retry with $label" to { v.act.retryWith(task, id) } },
+    )
+}
+
+/** The failure alone, for use inside a panel that is already glass. */
+@Composable
+fun Fail(title: String, reason: String, onRetry: () -> Unit, onKeys: (() -> Unit)? = null, other: Pair<String, () -> Unit>? = null) {
+    Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.alert, null, Modifier.size(20.dp), colors.error)
+            Presence(PresenceState.Failed, Area.MAIN, 20.dp)
             Gap(10.dp)
             T(title, Type.title)
         }
@@ -241,7 +276,8 @@ fun FailCard(title: String, reason: String, onRetry: () -> Unit, onKeys: (() -> 
         T(reason, Type.body, colors.ink2)
         Gap(12.dp)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Tonal("Retry", Tone(colors.error, colors.errorSoft, colors.onErrorSoft), onRetry, icon = Icons.retry)
+            if (other != null) Filled(other.first, colors.ink, other.second, ink = colors.onInk, icon = Icons.retry)
+            else Tonal("Retry", Tone(colors.error, colors.errorSoft, colors.onErrorSoft), onRetry, icon = Icons.retry)
             if (onKeys != null) {
                 Gap(8.dp)
                 Plain("Check keys", colors.error, onKeys)
@@ -250,30 +286,57 @@ fun FailCard(title: String, reason: String, onRetry: () -> Unit, onKeys: (() -> 
     }
 }
 
+/** Whether the phone has a network right now. It follows the connection as it comes and goes. */
+@Composable
+fun rememberOnline(): Boolean {
+    val context = LocalContext.current
+    var online by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val watch = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { online = true }
+            override fun onLost(network: Network) { online = manager?.activeNetwork != null }
+        }
+        online = runCatching { manager?.activeNetwork != null }.getOrDefault(true)
+        runCatching { manager?.registerDefaultNetworkCallback(watch) }
+        onDispose { runCatching { manager?.unregisterNetworkCallback(watch) } }
+    }
+    return online
+}
+
+/** One quiet line saying the phone is offline and what that means here. */
+@Composable
+fun OfflineNote(text: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.offline, null, Modifier.size(20.dp), colors.ink2)
+        Gap(12.dp)
+        T(text, Type.body, colors.ink2)
+    }
+}
+
 /** A picture from the network on a quiet placeholder. Nothing is drawn when there is no address. */
 @Composable
-fun Photo(url: String, description: String, modifier: Modifier = Modifier, ratio: Float = 16f / 9f, radius: Dp = 14.dp) {
+fun Photo(url: String, description: String, modifier: Modifier = Modifier, ratio: Float = 16f / 9f, radius: Dp = 14.dp, clear: Boolean = false) {
     if (url.isBlank()) return
     AsyncImage(
         model = url, contentDescription = description, contentScale = ContentScale.Crop,
-        modifier = modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(radius)).background(colors.surface2),
+        modifier = modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(radius)).background(if (clear) Color.Transparent else colors.tone(Area.READ).soft),
     )
 }
 
 @Composable
-fun Eyebrow(text: String, color: Color = colors.ink3, modifier: Modifier = Modifier) = T(text.uppercase(), Type.eyebrow, color, modifier)
+fun Eyebrow(text: String, color: Color = colors.ink2, modifier: Modifier = Modifier) = T(text.lowercase().replaceFirstChar { it.uppercase() }, Type.eyebrow, color, modifier)
 
-/** Text field in the design's shape: 52 dp, 16 dp corners, a firm edge. */
+/** Text field in the design's shape: 52 dp high with a firm edge. Message fields are pills. */
 @Composable
 fun Field(
     value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier,
     style: TextStyle = Type.bodyL, lines: Int = 1, prefix: String? = null,
     keyboard: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-    onDone: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
+    onDone: (() -> Unit)? = null, shape: Shape = RoundedCornerShape(18.dp), trailing: (@Composable () -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(16.dp)
     Row(
-        modifier.heightIn(min = 52.dp).clip(shape).background(colors.surface).border(1.5.dp, colors.outline2, shape).padding(start = 16.dp, end = if (trailing == null) 16.dp else 4.dp),
+        modifier.heightIn(min = 52.dp).clip(shape).background(colors.field).border(1.dp, colors.outline2, shape).padding(start = 18.dp, end = if (trailing == null) 16.dp else 4.dp),
         verticalAlignment = if (lines == 1) Alignment.CenterVertically else Alignment.Top,
     ) {
         if (prefix != null) {
@@ -316,12 +379,15 @@ fun rememberVoice(onHeard: (String) -> Unit): (() -> Unit)? {
 /** The message field with a microphone and a send button, used in every thread and on
  *  the list pages. What is spoken is written into the field to check before sending. */
 @Composable
-fun AskBar(hint: String, modifier: Modifier = Modifier, above: (@Composable () -> Unit)? = null, onSend: (String) -> Unit) {
+fun AskBar(
+    hint: String, modifier: Modifier = Modifier, above: (@Composable () -> Unit)? = null,
+    sendIcon: ImageVector = Icons.send, sendLabel: String = "Send", allowEmpty: Boolean = false, onSend: (String) -> Unit,
+) {
     var text by rememberSaveable { mutableStateOf("") }
     val listen = rememberVoice { heard -> text = if (text.isBlank()) heard else text.trimEnd() + " " + heard }
     fun send() {
         val message = text.trim()
-        if (message.isNotEmpty()) {
+        if (message.isNotEmpty() || allowEmpty) {
             text = ""
             onSend(message)
         }
@@ -332,14 +398,14 @@ fun AskBar(hint: String, modifier: Modifier = Modifier, above: (@Composable () -
           Gap(8.dp)
       }
       Row(verticalAlignment = Alignment.Bottom) {
-        Field(text, { text = it }, hint, Modifier.weight(1f), onDone = ::send, trailing = if (listen == null) null else {
-            { IconBtn(Icons.mic, "Speak", colors.ink2, listen) }
+        Field(text, { text = it }, hint, Modifier.weight(1f), onDone = ::send, shape = CircleShape, trailing = if (listen == null) null else {
+            { IconBtn(Icons.mic, "Speak", colors.ink, listen) }
         })
         Gap(8.dp)
         Box(
-            Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(colors.ink).clickable(role = Role.Button, onClickLabel = "Send", onClick = ::send),
+            Modifier.size(52.dp).clip(CircleShape).background(colors.ink).clickable(role = Role.Button, onClickLabel = sendLabel, onClick = ::send),
             Alignment.Center,
-        ) { Icon(Icons.send, "Send", Modifier.size(24.dp), colors.onInk) }
+        ) { Icon(sendIcon, sendLabel, Modifier.size(22.dp), colors.onInk) }
       }
     }
 }
@@ -356,28 +422,57 @@ fun ModelChip(state: AppState, onPick: (String) -> Unit, onOpen: () -> Unit = {}
         ?: choices.firstNotNullOfOrNull { it.second.firstOrNull() }
     Box {
         Row(
-            Modifier.clip(RoundedCornerShape(10.dp)).background(colors.surface3)
+            Modifier.height(32.dp).glass(CircleShape, strong = true)
                 .clickable(role = Role.Button, onClickLabel = "Choose the model") { open = true; onOpen() }
-                .padding(start = 12.dp, end = 8.dp).height(32.dp),
+                .padding(start = 8.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            T(inUse ?: "Loading models", Type.small, colors.ink2, maxLines = 1)
+            ProviderMark(inUse?.let(Provider::ofModel) ?: choices.first().first)
+            Gap(8.dp)
+            T(inUse?.let(::modelName) ?: "Loading models", Type.chip, colors.ink, maxLines = 1)
             Gap(4.dp)
-            Icon(Icons.chevron, null, Modifier.size(14.dp).rotate(90f), colors.ink3)
+            Icon(Icons.down, null, Modifier.size(16.dp), colors.ink2)
         }
-        DropdownMenu(open, { open = false }, containerColor = colors.surface) {
+        DropdownMenu(open, { open = false }, containerColor = colors.paper, shape = RoundedCornerShape(20.dp)) {
             choices.forEach { (provider, models) ->
-                Eyebrow(provider.title, modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp))
-                if (models.isEmpty()) T("Loading the list. Open this again in a moment.", Type.small, colors.ink3, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                Row(Modifier.padding(start = 16.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ProviderMark(provider)
+                    Gap(8.dp)
+                    T(provider.title, Type.small.copy(fontWeight = Type.label.fontWeight), colors.ink2)
+                }
+                if (models.isEmpty()) T("Loading the list...", Type.small, colors.ink3, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 models.forEach { model ->
                     DropdownMenuItem(
-                        text = { T(model, Type.bodyL, colors.ink) },
+                        text = { T(modelName(model), Type.bodyL, colors.ink) },
                         onClick = { open = false; onPick(model) },
                         trailingIcon = if (model == inUse) { { Icon(Icons.check, "In use", Modifier.size(18.dp), colors.ink) } } else null,
                     )
                 }
             }
         }
+    }
+}
+
+/** A model's id as a name to read: "claude-opus-5-5" becomes "Claude Opus 5.5". Other
+ *  companies' ids are shown as they are. */
+fun modelName(id: String): String {
+    if (!id.startsWith("claude-")) return id
+    val parts = id.removePrefix("claude-").split('-')
+    val words = parts.filter { it.toIntOrNull() == null }.joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
+    val version = parts.filter { it.toIntOrNull() != null && it.length < 4 }.joinToString(".")
+    return "Claude $words $version".trim()
+}
+
+/** A company's mark: a plain letter on its colour. These are placeholders of our own, not the companies' logos. */
+@Composable
+fun ProviderMark(provider: Provider, size: Dp = 18.dp) {
+    val (fill, letter) = when (provider) {
+        Provider.CLAUDE -> ProviderColors.claude to "A"
+        Provider.GEMINI -> ProviderColors.gemini to "G"
+        Provider.OPENAI -> colors.ink to "O"
+    }
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(fill), Alignment.Center) {
+        T(letter, Type.tab.copy(fontWeight = Type.label.fontWeight, fontSize = Type.tab.fontSize * (size / 18.dp)), if (provider == Provider.OPENAI) colors.onInk else ProviderColors.onMark)
     }
 }
 
@@ -393,75 +488,73 @@ val Tabs = listOf(
 
 @Composable
 fun BottomNav(selected: Int, onSelect: (Int) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(colors.surface2)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
-        Row(Modifier.fillMaxWidth().height(72.dp)) {
-            Tabs.forEachIndexed { i, tab ->
-                val on = i == selected
-                val tone = tab.area?.takeIf { it != Area.MAIN }?.let { colors.tone(it) }
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab, onClick = { onSelect(i) }),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(Modifier.size(56.dp, 32.dp).clip(CircleShape).background(if (on) tone?.soft ?: colors.surface3 else Color.Transparent), Alignment.Center) {
-                        Icon(tab.icon, null, Modifier.size(24.dp), if (on) tone?.onSoft ?: colors.ink else colors.ink2)
-                    }
-                    Gap(4.dp)
-                    T(tab.label, if (on) Type.eyebrow.copy(letterSpacing = TextStyle.Default.letterSpacing) else Type.small.copy(fontSize = Type.eyebrow.fontSize), if (on) colors.ink else colors.ink2)
-                }
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp).height(72.dp).glass(RoundedCornerShape(28.dp), strong = true)) {
+        Tabs.forEachIndexed { i, tab ->
+            val on = i == selected
+            Column(
+                Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab, onClick = { onSelect(i) }),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(tab.icon, null, Modifier.size(22.dp), if (on) colors.ink else colors.ink2)
+                Gap(4.dp)
+                T(tab.label, if (on) Type.tab.copy(fontWeight = Type.label.fontWeight) else Type.tab, if (on) colors.ink else colors.ink2)
+                Gap(3.dp)
+                // The chosen tab carries its area's dot.
+                Box(Modifier.size(5.dp).clip(CircleShape).background(if (on) colors.tone(tab.area ?: Area.MAIN).main else Color.Transparent))
             }
         }
     }
 }
 
-/** Screen heading with an optional back arrow and one action on the right. */
+/** Screen heading with an optional back arrow and one action on the right. A tab's own
+ *  screen passes its [area], which puts the area's dot before the name. */
 @Composable
-fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp).padding(start = if (onBack != null) 8.dp else 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, area: Area? = null, action: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 60.dp).padding(start = if (onBack != null) 8.dp else 20.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             IconBtn(Icons.back, "Back", onClick = onBack)
             Gap(4.dp)
         }
         Column(Modifier.weight(1f)) {
-            T(title, Type.titleL, maxLines = 1)
-            if (subtitle != null) T(subtitle, Type.small, colors.ink3, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (area != null) {
+                    AreaDot(area)
+                    Gap(8.dp)
+                }
+                T(title, Type.titleL, maxLines = 1)
+            }
+            if (subtitle != null) T(subtitle, Type.small, colors.ink2, maxLines = 1)
         }
         action?.invoke()
     }
 }
 
-/** Text tabs with a count beside each and a rule under the chosen one. */
+/** Tabs as one glass pill, the chosen one raised, each with its count. */
 @Composable
 fun CountTabs(labels: List<Pair<String, Int>>, selected: Int, tone: Tone, onSelect: (Int) -> Unit) {
-    Column {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            labels.forEachIndexed { i, (label, count) ->
-                val on = i == selected
-                Column(Modifier.weight(1f).clickable(role = Role.Tab) { onSelect(i) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(Modifier.height(46.dp), verticalAlignment = Alignment.CenterVertically) {
-                        T(label, if (on) Type.label else Type.body, if (on) colors.ink else colors.ink2)
-                        Gap(6.dp)
-                        Box(Modifier.clip(RoundedCornerShape(6.dp)).background(if (on) tone.soft else colors.surface2).padding(horizontal = 6.dp, vertical = 1.dp)) {
-                            T(count.toString(), Type.eyebrow.copy(letterSpacing = TextStyle.Default.letterSpacing), if (on) tone.onSoft else colors.ink3)
-                        }
-                    }
-                    Box(Modifier.width(72.dp).height(3.dp).clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(if (on) tone.main else Color.Transparent))
-                }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(48.dp).glass(CircleShape).padding(4.dp)) {
+        labels.forEachIndexed { i, (label, count) ->
+            val on = i == selected
+            Row(
+                Modifier.weight(1f).fillMaxHeight().clip(CircleShape).background(if (on) colors.paper else Color.Transparent).clickable(role = Role.Tab) { onSelect(i) },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+            ) {
+                T(label, if (on) Type.body.copy(fontWeight = Type.label.fontWeight) else Type.body, if (on) colors.ink else colors.ink2)
+                Gap(6.dp)
+                T(count.toString(), Type.tab, if (on) colors.ink2 else colors.ink3)
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
     }
 }
 
 /** What a screen shows when there is nothing in it: what that means and the one thing to do. */
 @Composable
 fun Empty(area: Area, icon: ImageVector, title: String, text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
-    val tone = colors.tone(area)
-    Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(tone.soft), Alignment.Center) { Icon(icon, null, Modifier.size(32.dp), tone.main) }
+    Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Presence(PresenceState.Idle, area, 120.dp)
         Gap(24.dp)
         T(title, Type.headline, align = TextAlign.Center)
-        Gap(12.dp)
+        Gap(10.dp)
         T(text, Type.bodyL, colors.ink2, align = TextAlign.Center)
         if (action != null) {
             Gap(20.dp)

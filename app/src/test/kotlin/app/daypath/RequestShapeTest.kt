@@ -24,7 +24,7 @@ class RequestShapeTest {
     fun readingRequestCarriesAStrictJsonSchema() {
         val params = MessageCreateParams.builder().model("claude-opus-5-5").maxTokens(16000L)
             .system("s").outputConfig(Requests.jsonFormat(Schemas.readingSet))
-            .addUserMessage(Prompts.readingSet(state, 1, "", 0L)).build()
+            .addUserMessage(Prompts.readingSet(state, 1, "", 0L, File("src/main/assets/skills/reading.md").readText())).build()
         val json = body(params)
         println(json.toPrettyString())
         val format = json["output_config"]["format"]
@@ -40,7 +40,7 @@ class RequestShapeTest {
         val params = MessageCreateParams.builder().model("claude-opus-5-5").maxTokens(16000L)
             .addTool(WebSearchTool20260318.builder().maxUses(10L).build())
             .addTool(Requests.recordJobsTool())
-            .addUserMessage(Prompts.jobSearch(state)).build()
+            .addUserMessage(Prompts.jobSearch(state, File("src/main/assets/skills/jobs.md").readText())).build()
         val tools = body(params)["tools"]
         println(tools.toPrettyString())
         assertEquals("web_search_20260318", tools[0]["type"].asText())

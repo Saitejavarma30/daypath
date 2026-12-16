@@ -3,7 +3,6 @@ package app.daypath.ai
 import android.content.Context
 import app.daypath.data.AppState
 import app.daypath.data.Card
-import app.daypath.data.ChatTurn
 import app.daypath.data.Exercise
 import app.daypath.data.Job
 import app.daypath.data.JobStatus
@@ -31,9 +30,14 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
         context.applicationContext.assets.open("style_rules.txt").bufferedReader().use { it.readText() },
     )
 
+    private val assets = context.applicationContext.assets
+
+    fun skill(name: String): String =
+        assets.open("skills/$name.md").bufferedReader().use { it.readText() }.trim()
+
     private val state: AppState get() = store.state.value
 
-    private fun base(maxTokens: Long = 16000L): MessageCreateParams.Builder =
+    fun base(maxTokens: Long = 16000L): MessageCreateParams.Builder =
         MessageCreateParams.builder()
             .model(state.profile.model)
             .maxTokens(maxTokens)
@@ -47,13 +51,14 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
     @Serializable
     private data class CardDraft(val title: String, val body: String, val takeaway: String)
 
-    suspend fun writeNextReadingSet(request: String = ""): ReadingSet {
+    suspend fun writeNextReadingSet(request: String = "", replaceUnfinished: Boolean = false): ReadingSet {
+        if (replaceUnfinished) store.update { st -> st.copy(reading = st.reading.filter { it.finished }) }
         val s = state
         s.reading.firstOrNull { !it.finished }?.let { return it }
         val number = (s.reading.maxOfOrNull { it.number } ?: 0) + 1
         val params = base()
             .outputConfig(Requests.jsonFormat(Schemas.readingSet))
-            .addUserMessage(Prompts.readingSet(s, number, request, System.currentTimeMillis()))
+            .addUserMessage(Prompts.readingSet(s, number, request, System.currentTimeMillis(), skill("reading")))
             .build()
         val draft = json.decodeFromString<SetDraft>(jsonText(claude.send("reading", params)))
         val set = ReadingSet(
@@ -77,13 +82,14 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
     @Serializable
     private data class ExerciseDraft(val name: String, val target: String, val rest: String, val cue: String)
 
-    suspend fun planNextWorkout(request: String = ""): Workout {
+    suspend fun planNextWorkout(request: String = "", replaceUnfinished: Boolean = false): Workout {
+        if (replaceUnfinished) store.update { st -> st.copy(workouts = st.workouts.filter { it.finished }) }
         val s = state
         s.workouts.firstOrNull { !it.finished }?.let { return it }
         val number = (s.workouts.maxOfOrNull { it.number } ?: 0) + 1
         val params = base()
             .outputConfig(Requests.jsonFormat(Schemas.workout))
-            .addUserMessage(Prompts.workout(s, number, request, System.currentTimeMillis()))
+            .addUserMessage(Prompts.workout(s, number, request, System.currentTimeMillis(), skill("gym")))
             .build()
         val draft = json.decodeFromString<WorkoutDraft>(jsonText(claude.send("workout", params)))
         val workout = Workout(
@@ -121,7 +127,7 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
         val params = base()
             .addTool(WebSearchTool20260318.builder().maxUses(10L).build())
             .addTool(Requests.recordJobsTool())
-            .addUserMessage(Prompts.jobSearch(s))
+            .addUserMessage(Prompts.jobSearch(s, skill("jobs")))
             .build()
         val reply = claude.send("jobs", params)
         val input = reply.content().firstNotNullOfOrNull { block ->
@@ -147,30 +153,9 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
         return added
     }
 
-    // ---- Ask ----
-
-    suspend fun ask(question: String): String {
-        store.update { it.copy(chat = (it.chat + ChatTurn(true, question)).takeLast(40)) }
-        val s = state
-        val builder = base(8000L).addUserMessage(Prompts.chatContext(s, System.currentTimeMillis()))
-            .addAssistantMessage("Understood. I have their current plan in front of me.")
-        s.chat.takeLast(20).forEach { turn ->
-            if (turn.fromUser) builder.addUserMessage(turn.text) else builder.addAssistantMessage(turn.text)
-        }
-        val answer = try {
-            plainText(claude.send("ask", builder.build())).ifBlank { "No answer came back. Try asking again." }
-        } catch (e: AssistantError) {
-            // Drop the unanswered question so the thread keeps alternating.
-            store.update { it.copy(chat = it.chat.dropLast(1)) }
-            throw e
-        }
-        store.update { it.copy(chat = (it.chat + ChatTurn(false, answer)).takeLast(40)) }
-        return answer
-    }
-
     // ---- helpers ----
 
-    private fun plainText(message: Message): String =
+    fun plainText(message: Message): String =
         message.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString("").trim()
 
     private fun jsonText(message: Message): String {

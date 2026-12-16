@@ -50,7 +50,7 @@ object Prompts {
         else -> ""
     }
 
-    fun readingSet(s: AppState, number: Int, request: String, now: Long): String = buildString {
+    fun readingSet(s: AppState, number: Int, request: String, now: Long, skill: String): String = buildString {
         val done = s.reading.filter { it.finished }
         appendLine("Write reading set number $number.")
         appendLine()
@@ -81,21 +81,10 @@ object Prompts {
             appendLine("They asked for this in the next set: ${request.trim()}")
         }
         appendLine()
-        appendLine(
-            """
-            Choose the idea that should come next. If a card was marked unclear, explain that idea again in a different way before moving on. Move between their subjects over time so none is left behind, but keep each set on one idea.
-
-            Write 5 to 7 cards. Each card holds one point:
-            - title: under 8 words
-            - body: 40 to 90 words, with a concrete example, number or small worked case where one fits
-            - takeaway: one sentence worth remembering
-            Order the cards so each builds on the one before.
-            Also give: topic (which of their subjects this belongs to), title (for the set, under 8 words), why (one sentence on why this set comes now, given what they have done).
-            """.trimIndent(),
-        )
+        append(skill)
     }
 
-    fun workout(s: AppState, number: Int, request: String, now: Long): String = buildString {
+    fun workout(s: AppState, number: Int, request: String, now: Long, skill: String): String = buildString {
         val done = s.workouts.filter { it.finished }
         appendLine("Plan gym session number $number.")
         appendLine()
@@ -127,21 +116,10 @@ object Prompts {
             appendLine("They asked for this in the next session: ${request.trim()}")
         }
         appendLine()
-        appendLine(
-            """
-            Continue the rotation from the last session by sequence, not by weekday: train what is next in line and most recovered. Progress from the logged numbers. If every set was completed at effort 3 or lower, add a small amount of weight or one rep. If effort was 5 or sets were missed or skipped, hold or reduce. Repeat an exercise long enough to progress on it before swapping.
-
-            Give 5 to 7 exercises. For each:
-            - name
-            - target: sets, reps and load in one line, for example "3 x 8 at 40 kg" or "3 x 12 bodyweight"
-            - rest: for example "90 s"
-            - cue: one short sentence on form
-            Also give: name (for the session, under 6 words), focus (muscle groups, a few words), note (one or two sentences on what changed since last time and why).
-            """.trimIndent(),
-        )
+        append(skill)
     }
 
-    fun jobSearch(s: AppState): String = buildString {
+    fun jobSearch(s: AppState, skill: String): String = buildString {
         appendLine("Find current job openings for them.")
         appendLine()
         appendLine("Roles wanted: ${s.profile.jobTitles.trim()}")
@@ -168,38 +146,46 @@ object Prompts {
             known.forEach { appendLine(it.url) }
         }
         appendLine()
-        appendLine(
-            """
-            Run several searches with different wording and across the portals. Prefer postings from the last two weeks. Include an opening only if you saw its page in the search results and can give its direct link; never invent or guess a link. Leave out expired postings and recruiter spam.
-
-            When you have finished searching, call record_jobs once with up to 12 openings, best match first. For each: title, company, location, url, source (the portal or site name), posted (what the page says, such as "3 days ago", or an empty string), fit (one sentence: why it matches them, or the main gap). If you found nothing new, call it with an empty list.
-            """.trimIndent(),
-        )
+        append(skill)
     }
 
-    fun chatContext(s: AppState, now: Long): String = buildString {
-        appendLine("Context for this conversation. Answer their questions briefly and concretely, using it where it helps. Plain text only.")
+    fun chatContext(s: AppState, now: Long, skill: String): String = buildString {
+        appendLine(skill)
         appendLine()
+        appendLine("What is saved about them so far:")
+        val p = s.profile
+        fun line(name: String, value: String) = appendLine("- $name: ${value.trim().ifEmpty { "(not known yet)" }}")
+        line("background", p.about)
+        line("subjects they study", p.readingTopics.replace("\n", "; "))
+        line("level", p.readingLevel)
+        line("gym goal", p.gymGoal)
+        line("gym equipment", p.gymEquipment)
+        line("injuries and limits", p.gymNotes)
+        line("job roles wanted", p.jobTitles)
+        line("job locations", p.jobLocations)
+        line("job requirements", p.jobNotes)
+        appendLine()
+        appendLine("Where things stand:")
         val set = s.reading.lastOrNull()
         if (set != null) {
             val status = if (set.finished) "finished" else "${set.unseen} of ${set.cards.size} cards unread"
             appendLine("Reading: set ${set.number}, \"${set.title}\" on ${set.topic}, $status.")
-            if (!set.finished) set.cards.forEach { appendLine("  ${it.title}: ${it.body}") }
+            if (!set.finished) set.cards.forEachIndexed { i, card -> appendLine("  Card ${i + 1}, ${card.title}: ${card.body}") }
         } else {
-            appendLine("Reading: nothing started. Subjects: ${s.profile.readingTopics}")
+            appendLine("Reading: no set written yet.")
         }
         val workout = s.workouts.lastOrNull()
         if (workout != null) {
-            appendLine("Gym: session ${workout.number}, ${workout.name}, ${if (workout.finished) "finished" else "not done yet"}. Goal: ${s.profile.gymGoal}")
+            appendLine("Gym: session ${workout.number}, ${workout.name}, ${if (workout.finished) "finished" else "not done yet"}.")
             workout.exercises.forEach { appendLine("  ${it.name}: ${it.target}") }
         } else {
-            appendLine("Gym: nothing started. Goal: ${s.profile.gymGoal}")
+            appendLine("Gym: no session planned yet.")
         }
         val new = s.jobs.count { it.status == JobStatus.NEW }
         val applied = s.jobs.count { it.status == JobStatus.APPLIED }
-        appendLine("Jobs: looking for ${s.profile.jobTitles}. $new new in the list, $applied applied.")
-        s.jobs.filter { it.status == JobStatus.SAVED || it.status == JobStatus.APPLIED }.take(10).forEach {
-            appendLine("  ${it.status.name.lowercase()}: ${it.title} at ${it.company}")
+        appendLine("Jobs: $new new in the list, $applied applied.")
+        s.jobs.filter { it.status != JobStatus.HIDDEN }.take(12).forEach {
+            appendLine("  ${it.status.name.lowercase()}: ${it.title} at ${it.company}. ${it.fit}")
         }
         val lastDone = maxOf(
             s.reading.maxOfOrNull { it.finishedAt } ?: 0,
@@ -250,4 +236,25 @@ object Schemas {
             ),
         ),
     )
+
+    val profileFields = listOf(
+        "about" to "Who they are and anything general to keep in mind",
+        "reading_topics" to "Subjects they study, separated by semicolons",
+        "reading_level" to "Their level in those subjects",
+        "gym_goal" to "What they train for, and how often or how long if they said",
+        "gym_equipment" to "Equipment they have access to",
+        "gym_notes" to "Injuries, limits, current working weights, preferences",
+        "job_titles" to "Roles they want",
+        "job_locations" to "Cities, countries or remote",
+        "job_notes" to "Experience, salary floor, visa, company type, what to avoid",
+    )
+
+    val profileUpdate = obj(*profileFields.map { (name, about) -> name to str("$about. Empty string means no change.") }.toTypedArray())
+
+    val planRequest = obj(
+        "request" to str("What they asked for in their own words, or an empty string"),
+        "replace_unfinished" to mapOf("type" to "boolean", "description" to "True to discard the unfinished one and make a new one"),
+    )
+
+    val nothing = obj()
 }

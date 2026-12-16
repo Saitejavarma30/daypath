@@ -12,7 +12,6 @@ data class AppState(
     val keys: List<KeySlot> = emptyList(),
     val totalLimitUsd: Double = 600.0,
     val spendLog: List<Spend> = emptyList(),
-    val chat: List<ChatTurn> = emptyList(),
     val backgroundRefresh: Boolean = true,
 )
 
@@ -119,6 +118,3 @@ data class KeySlot(
 
 @Serializable
 data class Spend(val at: Long, val task: String, val keyLabel: String, val model: String, val usd: Double)
-
-@Serializable
-data class ChatTurn(val fromUser: Boolean, val text: String)

@@ -1,0 +1,119 @@
+# Single source for the writing rules. The app sends these to Claude with every
+# request, and tools/ai_tells.py checks the app's own text against them.
+# Based on https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing
+
+[words]
+additionally
+align with
+aligns with
+boasts
+bolstered
+crucial
+deep dive
+delve
+delves
+delving
+emphasizing
+enduring
+enhance
+enhances
+enhancing
+foster
+fostering
+garner
+garnered
+interplay
+intricate
+intricacies
+landscape
+leverage
+leveraging
+meticulous
+meticulously
+multifaceted
+pivotal
+robust
+showcase
+showcasing
+tapestry
+testament
+underscore
+underscores
+underscoring
+valuable insights
+vibrant
+seamless
+seamlessly
+elevate
+empower
+unlock
+unleash
+supercharge
+game-changer
+game changer
+cutting-edge
+journey
+realm
+holistic
+synergy
+streamline
+streamlined
+effortless
+effortlessly
+revolutionize
+embark
+harness
+navigate the
+ever-evolving
+evolving landscape
+indelible
+deeply rooted
+focal point
+key turning point
+nestled
+bustling
+treasure trove
+
+[phrases]
+stands as a
+serves as a
+is a testament
+plays a crucial role
+plays a pivotal role
+plays a vital role
+plays a key role
+setting the stage for
+it's important to note
+it is important to note
+it's worth noting
+it is worth noting
+in today's
+in the world of
+when it comes to
+at the end of the day
+in conclusion
+in summary
+i hope this helps
+of course!
+certainly!
+you're absolutely right
+would you like me to
+is there anything else
+let me know if
+here is a
+here's a breakdown
+as an ai
+as a large language model
+as of my last
+based on available information
+despite these challenges
+future outlook
+whether you're
+look no further
+take your .* to the next level
+say goodbye to
+not just .{1,40}, but
+not only .{1,40} but also
+it's not .{1,40}, it's
+it isn't .{1,40}, it's
+more than just

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:id="@+id/read_row"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            style="@style/WidgetLabel"
+            android:text="@string/tab_read" />
+
+        <TextView
+            android:id="@+id/read_line"
+            style="@style/WidgetLine" />
+    </LinearLayout>
+
+    <View style="@style/WidgetRule" />
+
+    <LinearLayout
+        android:id="@+id/train_row"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            style="@style/WidgetLabel"
+            android:text="@string/tab_train" />
+
+        <TextView
+            android:id="@+id/train_line"
+            style="@style/WidgetLine" />
+    </LinearLayout>
+
+    <View style="@style/WidgetRule" />
+
+    <LinearLayout
+        android:id="@+id/jobs_row"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            style="@style/WidgetLabel"
+            android:text="@string/tab_jobs" />
+
+        <TextView
+            android:id="@+id/jobs_line"
+            style="@style/WidgetLine" />
+    </LinearLayout>
+</LinearLayout>

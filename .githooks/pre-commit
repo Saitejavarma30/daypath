@@ -1,0 +1,3 @@
+#!/bin/sh
+# Blocks a commit that adds text or design choices listed in the ai-tells-check skill.
+exec python3 "$(git rev-parse --show-toplevel)/tools/ai_tells.py"

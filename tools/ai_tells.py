@@ -23,6 +23,8 @@ KT_STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 XML_TEXT = re.compile(r">([^<>]+)<|android:(?:text|label|hint|contentDescription|description)=\"([^\"@][^\"]*)\"")
 HEX_COLOR = re.compile(r"0x[fF]{2}([0-9a-fA-F]{6})\b|#(?:[0-9a-fA-F]{2})?([0-9a-fA-F]{6})\b")
 CORNER = re.compile(r"RoundedCornerShape\(\s*(\d+)\s*\.dp")
+RADIUS_SCALE = {2, 3, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28}
+MAX_SHADOW = 6
 ELEVATION = re.compile(r"(?:Elevation|elevation|shadow\()\s*=?\s*(\d+)\s*\.dp")
 
 DESIGN_PATTERNS = [
@@ -101,12 +103,14 @@ def check_file(path, words, phrases):
             for m in HEX_COLOR.finditer(line):
                 if is_purple(m.group(1) or m.group(2)):
                     hit(f"purple/indigo colour {m.group(0)}")
+            # The owner's design fixes a radius scale and three shadow levels. Anything
+            # outside them was not designed, so it is flagged.
             for m in CORNER.finditer(line):
-                if int(m.group(1)) > 12:
-                    hit(f"very round corner ({m.group(1)}dp)")
+                if int(m.group(1)) not in RADIUS_SCALE:
+                    hit(f"corner radius off the design scale ({m.group(1)}dp)")
             for m in ELEVATION.finditer(line):
-                if int(m.group(1)) > 3:
-                    hit(f"heavy shadow ({m.group(1)}dp)")
+                if int(m.group(1)) > MAX_SHADOW:
+                    hit(f"shadow heavier than the design allows ({m.group(1)}dp)")
         for text in visible_text(path, line):
             for rx in words:
                 if rx.search(text):

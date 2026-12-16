@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="paper">#FFFFFF</color>
-    <color name="ink">#141615</color>
-    <color name="muted">#5F6663</color>
-    <color name="rule">#D9DCDA</color>
-    <color name="accent">#0F5C4D</color>
-    <color name="icon_ground">#0F5C4D</color>
+    <color name="icon_background">#1A1916</color>
+    <color name="bg">#F6F4EF</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="ink">#1A1916</color>
+    <color name="ink_soft">#69645B</color>
+    <color name="on_ink">#F6F4EF</color>
+    <color name="read">#1E6A5A</color>
+    <color name="read_soft">#D7EDE6</color>
+    <color name="train">#B2421A</color>
+    <color name="train_soft">#FBE2D5</color>
+    <color name="jobs">#2D58B3</color>
+    <color name="jobs_soft">#DCE6FA</color>
 </resources>

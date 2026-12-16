@@ -13,8 +13,8 @@ android {
         applicationId = "app.daypath"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     signingConfigs {
@@ -61,6 +61,7 @@ android {
         }
     }
     lint { abortOnError = false }
+    testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
 dependencies {
@@ -76,6 +77,29 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.anthropic:anthropic-java:3.19.0")
+    implementation("io.coil-kt.coil3:coil-compose:3.2.0")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.15.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.46.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.46.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+// The screen and database tests run on the JVM against a copy of Android. Gradle fetches
+// that copy like any other dependency, so the tests never download anything themselves.
+val androidForTests: Configuration by configurations.creating { isTransitive = false }
+dependencies { androidForTests("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7") }
+val copyAndroidForTests = tasks.register<Copy>("copyAndroidForTests") {
+    from(androidForTests)
+    into(layout.buildDirectory.dir("android-for-tests"))
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(copyAndroidForTests)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("roborazzi.test.record", "true")
+    systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("android-for-tests").get().asFile.path)
 }

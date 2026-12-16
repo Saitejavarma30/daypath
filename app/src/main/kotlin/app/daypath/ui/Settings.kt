@@ -1,225 +1,276 @@
 package app.daypath.ui
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.runtime.remember
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import app.daypath.Actions
-import app.daypath.ai.Pricing
-import app.daypath.data.AppState
+import app.daypath.Route
+import app.daypath.View
+import app.daypath.ai.KeyPool
+import app.daypath.data.Area
 import app.daypath.data.KeySlot
-import app.daypath.data.Profile
-import androidx.compose.runtime.saveable.Saver
-import kotlinx.serialization.json.Json
+import java.util.Locale
 
-private val numberKeys = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-private val ProfileSaver = Saver<Profile, String>(
-    save = { Json.encodeToString(Profile.serializer(), it) },
-    restore = { Json.decodeFromString(Profile.serializer(), it) },
-)
-private val plainKeys = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false)
+private fun usd(value: Double) = String.format(Locale.US, "$%.2f", value)
+private val moneyKeys = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+private val keyKeys = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password)
 
+/** First run: the only thing the app needs from its owner is a key. */
 @Composable
-fun SettingsScreen(state: AppState, actions: Actions, onClose: () -> Unit) {
-    var profile by rememberSaveable(stateSaver = ProfileSaver) { mutableStateOf(state.profile) }
-    fun save() = actions.saveProfile(profile)
-
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Settings", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.weight(1f))
-            PlainButton("Done") {
-                save()
-                onClose()
+fun SetupKeyScreen(v: View) {
+    var key by rememberSaveable { mutableStateOf("") }
+    var limit by rememberSaveable { mutableStateOf("200") }
+    val clipboard = LocalClipboardManager.current
+    val valid = key.trim().startsWith("sk-ant-") && key.trim().length > 20
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Gap(56.dp)
+            Icon(Icons.mark(colors.ink, colors.train.main), null, Modifier.size(48.dp), Color.Unspecified)
+            Gap(20.dp)
+            T("Add your Claude key", Type.display)
+            Gap(16.dp)
+            T("Daypath writes your reading sets, plans your sessions and searches for jobs with your own Anthropic API key. It stays on this phone.", Type.bodyL, colors.ink2)
+            Gap(28.dp)
+            T("API key", Type.label, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+            Field(key, { key = it }, "sk-ant-api03-...", Modifier.fillMaxWidth(), style = Type.mono, keyboard = keyKeys) {
+                IconBtn(Icons.paste, "Paste") { clipboard.getText()?.text?.let { key = it.trim() } }
             }
+            if (key.isNotBlank() && !valid) T("Anthropic keys start with sk-ant-", Type.small, colors.error, Modifier.padding(start = 4.dp, top = 8.dp))
+            Gap(20.dp)
+            T("Monthly limit for this key", Type.label, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+            Field(limit, { limit = it }, "200", Modifier.fillMaxWidth(), prefix = "$", keyboard = moneyKeys)
+            T("Daypath stops using this key once it has spent this much in a month, and moves to the next one.", Type.small, colors.ink3, Modifier.padding(start = 4.dp, top = 8.dp))
+            Gap(20.dp)
+            T("After this there is nothing to set up. Reading starts on AI and photography, training on a machine-based plan for VO2 max, and a first job search runs. Change any of it by telling the chat.", Type.body, colors.ink2)
         }
-        Rule()
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(screenPadding)) {
-            Section("Claude API keys")
-            Muted("Keys are tried from the top. When one reaches its monthly limit or the API turns it down, the next one takes over. They are stored encrypted on this phone only and shown here in full.")
-            Gap(10)
-            state.keys.forEachIndexed { i, key -> KeyRow(key, first = i == 0, actions) }
-            AddKey(actions, suggestedLimit = 200.0)
-            Gap(10)
-            var total by rememberSaveable { mutableStateOf(state.totalLimitUsd.toInt().toString()) }
-            Field(
-                total,
-                {
-                    total = it
-                    it.toDoubleOrNull()?.let(actions::setTotalLimit)
-                },
-                "Total limit per month, USD",
-                help = "Spent so far, estimated: ${usd(Actions.spentThisMonth(state))}. Requests stop when this is reached.",
-                keyboard = numberKeys,
-            )
-
-            Section("Model")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Pricing.models.take(2).forEach { (id, _) -> ModelButton(id, profile.model) { profile = profile.copy(model = id); save() } }
-            }
-            Gap(8)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Pricing.models.drop(2).forEach { (id, _) -> ModelButton(id, profile.model) { profile = profile.copy(model = id); save() } }
-            }
-            Gap(6)
-            val rate = Pricing.models.first { it.first == profile.model }.second
-            Muted("${usd(rate.input)} per million tokens in, ${usd(rate.output)} out. A reading set or gym session is a few cents on Opus; a job search with web results costs more.")
-
-            Section("About you")
-            Field(profile.about, { profile = profile.copy(about = it) }, "Background", lines = 3, help = "Who you are, what you do, anything the planner should keep in mind.")
-
-            Section("Reading")
-            Field(profile.readingTopics, { profile = profile.copy(readingTopics = it) }, "Subjects", lines = 3, help = "One per line. Courses, books, exam syllabus, anything you want to learn.")
-            Gap(8)
-            Field(profile.readingLevel, { profile = profile.copy(readingLevel = it) }, "Level", help = "For example: second year undergraduate, or new to the subject.")
-
-            Section("Gym")
-            Field(profile.gymGoal, { profile = profile.copy(gymGoal = it) }, "Goal", lines = 2, help = "For example: build muscle, three sessions a week, 60 minutes each.")
-            Gap(8)
-            Field(profile.gymEquipment, { profile = profile.copy(gymEquipment = it) }, "Equipment", lines = 2, help = "Full gym, dumbbells at home, bodyweight only.")
-            Gap(8)
-            Field(profile.gymNotes, { profile = profile.copy(gymNotes = it) }, "Injuries and limits", lines = 2, help = "Also current working weights, if you know them.")
-
-            Section("Jobs")
-            Field(profile.jobTitles, { profile = profile.copy(jobTitles = it) }, "Roles", lines = 2, help = "For example: backend engineer, data analyst.")
-            Gap(8)
-            Field(profile.jobLocations, { profile = profile.copy(jobLocations = it) }, "Locations", help = "Cities, countries or remote.")
-            Gap(8)
-            Field(profile.jobNotes, { profile = profile.copy(jobNotes = it) }, "Requirements", lines = 2, help = "Years of experience, salary floor, visa, company size, what to avoid.")
-            Gap(8)
-            Field(profile.jobSites, { profile = profile.copy(jobSites = it) }, "Portals to check", lines = 4, help = "One site per line.", keyboard = KeyboardOptions.Default)
-
-            Section("Background")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Refresh twice a day", style = MaterialTheme.typography.bodyLarge)
-                    Muted("Searches for jobs and prepares the next set and session when the phone is online. The home screen widget shows the result.")
-                }
-                Switch(checked = state.backgroundRefresh, onCheckedChange = actions::setBackgroundRefresh)
-            }
-
-            if (state.spendLog.isNotEmpty()) {
-                Section("Recent requests")
-                state.spendLog.takeLast(12).reversed().forEach { spend ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                        Text("${spend.task}, ${spend.keyLabel}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        Muted("${usd(spend.usd)}  ${ago(spend.at)}")
-                    }
-                }
-                Gap(4)
-                Muted("Costs are estimates from list prices. The Claude Console has the bill.")
-            }
-            Gap(24)
-            MainButton("Save") {
-                save()
-                onClose()
-            }
-            Gap(32)
-        }
+        Filled("Continue", colors.ink, { v.act.addKey("", key, limit.toDoubleOrNull() ?: 200.0) }, Modifier.fillMaxWidth(), ink = colors.onInk, enabled = valid, height = 56.dp)
+        T("You can add more keys later.", Type.small, colors.ink3, Modifier.fillMaxWidth().padding(vertical = 14.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
 @Composable
-private fun Section(title: String) {
-    Gap(26)
-    Rule()
-    Gap(14)
-    Label(title)
-    Gap(10)
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.ModelButton(id: String, selected: String, onPick: () -> Unit) {
-    val name = id.removePrefix("claude-").replace('-', ' ').replaceFirstChar { it.uppercase() }
-    LineButton(name, Modifier.weight(1f), selected = id == selected, onClick = onPick)
-}
-
-@Composable
-private fun KeyRow(key: KeySlot, first: Boolean, actions: Actions) {
+fun SettingsScreen(v: View) {
     val now = System.currentTimeMillis()
-    val blocked = key.blockedUntil > now
-    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-        var editing by rememberSaveable(key.id) { mutableStateOf(false) }
-        var stored by remember(key.id) { mutableStateOf(actions.keyText(key.id)) }
-        var draft by rememberSaveable(key.id) { mutableStateOf("") }
-        Text(key.label, style = MaterialTheme.typography.titleMedium)
-        Gap(2)
-        SelectionContainer {
-            Text(
-                stored.ifEmpty { "Key could not be read. Enter it again." },
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
-            )
-        }
-        Gap(2)
-        Muted(
-            buildString {
-                append("${usd(key.spentUsd)} of ${usd(key.limitUsd)} this month")
-                if (blocked) append(". Not in use: ${key.blockedWhy}")
-                else if (key.spentUsd >= key.limitUsd) append(". Limit reached")
-            },
-        )
-        if (editing) {
-            Gap(6)
-            Field(draft, { draft = it }, "Replacement key", keyboard = plainKeys)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                PlainButton("Save key", enabled = draft.trim().length > 20) {
-                    actions.replaceKey(key.id, draft)
-                    stored = draft.trim()
-                    draft = ""
-                    editing = false
+    val month = KeyPool.monthOf(now)
+    val keys = KeyPool.rollMonth(v.s.keys, month)
+    val inUse = KeyPool.usable(v.s, now).firstOrNull()?.id
+    var adding by remember { mutableStateOf(false) }
+    var editingCap by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Settings", onBack = { v.nav.back() })
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Row(Modifier.padding(start = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    T("API keys", Type.title)
+                    T("Tried in order, top first.", Type.small, colors.ink3)
                 }
-                PlainButton("Cancel") { editing = false }
+                Plain("Add key", colors.jobs.main, { adding = true }, icon = Icons.plus)
             }
+            keys.forEachIndexed { i, key ->
+                KeyCard(v, i, key, now, inUse == key.id)
+                Gap(10.dp)
+            }
+            Gap(6.dp)
+            val spent = Actions.spentThisMonth(v.s)
+            Block(radius = 18.dp, onClick = { editingCap = true }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("Total monthly cap", Type.title, modifier = Modifier.weight(1f))
+                    T(usd(v.s.totalLimitUsd), Type.title)
+                }
+                Gap(10.dp)
+                Bar((spent / v.s.totalLimitUsd.coerceAtLeast(0.01)).toFloat(), if (spent >= v.s.totalLimitUsd) colors.error else colors.jobs.main)
+                Gap(10.dp)
+                T("${usd(spent)} spent across all keys this month. Everything pauses at the cap. Tap to change it. Figures are estimates from list prices.", Type.small, colors.ink2)
+            }
+            Gap(16.dp)
+            Block(radius = 18.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        T("Background refresh", Type.title)
+                        T("Prepare the next set and session and search for jobs twice a day while the phone is idle.", Type.small, colors.ink2)
+                    }
+                    Gap(12.dp)
+                    Switch(
+                        v.s.backgroundRefresh, { v.act.setBackgroundRefresh(it) },
+                        colors = SwitchDefaults.colors(checkedTrackColor = colors.ink, checkedThumbColor = colors.onInk, uncheckedTrackColor = colors.surface3, uncheckedThumbColor = colors.ink3, uncheckedBorderColor = colors.outline2),
+                    )
+                }
+            }
+            Gap(24.dp)
+            T("What Daypath works from", Type.title, modifier = Modifier.padding(start = 4.dp))
+            T("Nothing to fill in here. Tell the chat and it rewrites these.", Type.small, colors.ink3, Modifier.padding(start = 4.dp, bottom = 8.dp))
+            val p = v.s.profile
+            Known(v, Area.READ, listOf(p.readingTopics, p.readingLevel))
+            Gap(10.dp)
+            Known(v, Area.TRAIN, listOf(p.gymGoal, p.gymEquipment, p.gymNotes))
+            Gap(10.dp)
+            Known(v, Area.JOBS, listOf(p.jobTitles, p.jobLocations, p.jobNotes))
+            Gap(24.dp)
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (!editing) PlainButton("Change key") { editing = true }
-            if (!first) PlainButton("Move up") { actions.moveKeyUp(key.id) }
-            if (blocked) PlainButton("Try again") { actions.unblockKey(key.id) }
-            PlainButton("Raise limit by 50") { actions.setKeyLimit(key.id, key.limitUsd + 50) }
-            PlainButton("Remove") { actions.removeKey(key.id) }
-        }
-        Rule()
+    }
+    if (adding) KeyDialog("Add a key", "Add key", showLabel = true, onClose = { adding = false }) { label, key, limit ->
+        v.act.addKey(label, key, limit)
+        adding = false
+    }
+    if (editingCap) AmountDialog("Total monthly cap", v.s.totalLimitUsd, { editingCap = false }) {
+        v.act.setTotalLimit(it)
+        editingCap = false
     }
 }
 
 @Composable
-private fun AddKey(actions: Actions, suggestedLimit: Double) {
-    var label by rememberSaveable { mutableStateOf("") }
-    var secret by rememberSaveable { mutableStateOf("") }
-    var limit by rememberSaveable { mutableStateOf(suggestedLimit.toInt().toString()) }
-    Field(secret, { secret = it }, "New API key", help = "Starts with sk-ant. Create one in the Claude Console.", keyboard = plainKeys)
-    Gap(8)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-        Field(label, { label = it }, "Name", Modifier.weight(1f))
-        Field(limit, { limit = it }, "Monthly limit, USD", Modifier.weight(1f), keyboard = numberKeys)
+private fun Known(v: View, area: Area, lines: List<String>) {
+    Block(radius = 18.dp, onClick = { v.nav.go(Route.Thread(area)) }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AreaTile(area, 28.dp)
+            Gap(10.dp)
+            T(area.title, Type.label, modifier = Modifier.weight(1f))
+            T("Change in chat", Type.small, colors.tone(area).main)
+        }
+        lines.filter { it.isNotBlank() }.forEach {
+            Gap(8.dp)
+            T(it, Type.body, colors.ink2)
+        }
     }
-    Gap(8)
-    LineButton("Add key", enabled = secret.trim().length > 20) {
-        actions.addKey(label, secret, limit.toDoubleOrNull() ?: suggestedLimit)
-        label = ""
-        secret = ""
+}
+
+@Composable
+private fun KeyCard(v: View, index: Int, key: KeySlot, now: Long, inUse: Boolean) {
+    var menu by remember { mutableStateOf(false) }
+    var replacing by remember { mutableStateOf(false) }
+    var limiting by remember { mutableStateOf(false) }
+    val blocked = key.blockedUntil > now
+    val full = key.spentUsd >= key.limitUsd
+    val clipboard = LocalClipboardManager.current
+    val secret = remember(key.id, replacing) { v.act.keyText(key.id) }
+    Block(radius = 18.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            T("${index + 1}", Type.mono, colors.ink3, Modifier.width(24.dp))
+            T(key.label, Type.title, maxLines = 1)
+            Gap(8.dp)
+            when {
+                blocked -> StatusChip(Status.FAILED, colors.jobs, "Paused")
+                full -> StatusChip(Status.FAILED, colors.jobs, "Limit reached")
+                inUse -> StatusChip(Status.READY, colors.jobs, "In use")
+                else -> StatusChip(Status.NOTHING, colors.jobs, "Standby")
+            }
+            Fill()
+            Box {
+                IconBtn(Icons.more, "Key options") { menu = true }
+                DropdownMenu(menu, { menu = false }, containerColor = colors.surface) {
+                    @Composable fun item(text: String, action: () -> Unit) =
+                        DropdownMenuItem({ T(text, Type.bodyL, colors.ink) }, { menu = false; action() })
+                    if (index > 0) item("Move up") { v.act.moveKeyUp(key.id) }
+                    item("Copy key") { clipboard.setText(androidx.compose.ui.text.AnnotatedString(secret)) }
+                    item("Replace key") { replacing = true }
+                    item("Change limit") { limiting = true }
+                    if (blocked) item("Try this key again") { v.act.unblockKey(key.id) }
+                    item("Remove") { v.act.removeKey(key.id) }
+                }
+            }
+        }
+        SelectionContainer { T(secret.ifEmpty { "The saved key could not be read. Replace it." }, Type.mono, colors.ink2, Modifier.padding(start = 24.dp)) }
+        Gap(10.dp)
+        Bar((key.spentUsd / key.limitUsd.coerceAtLeast(0.01)).toFloat(), if (full || blocked) colors.error else colors.jobs.main, Modifier.padding(start = 24.dp))
+        Gap(8.dp)
+        Row(Modifier.padding(start = 24.dp)) {
+            T("${usd(key.spentUsd)} of ${usd(key.limitUsd)} this month", Type.small, colors.ink2, Modifier.weight(1f))
+            T("${(key.spentUsd / key.limitUsd.coerceAtLeast(0.01) * 100).toInt().coerceAtMost(100)}%", Type.small, colors.ink3)
+        }
+        if (blocked) T(key.blockedWhy.replaceFirstChar { it.uppercase() } + ".", Type.small, colors.error, Modifier.padding(start = 24.dp, top = 6.dp))
+    }
+    if (replacing) KeyDialog("Replace ${key.label}", "Save", showLabel = false, onClose = { replacing = false }) { _, text, _ ->
+        v.act.replaceKey(key.id, text)
+        replacing = false
+    }
+    if (limiting) AmountDialog("Monthly limit for ${key.label}", key.limitUsd, { limiting = false }) {
+        v.act.setKeyLimit(key.id, it)
+        limiting = false
+    }
+}
+
+@Composable
+private fun Sheet(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(onClose) {
+        Column(Modifier.clip(RoundedCornerShape(28.dp)).background(colors.surface).padding(20.dp)) {
+            T(title, Type.headline, colors.ink)
+            Gap(16.dp)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun KeyDialog(title: String, confirm: String, showLabel: Boolean, onClose: () -> Unit, onSave: (String, String, Double) -> Unit) {
+    var label by remember { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
+    var limit by remember { mutableStateOf("200") }
+    val clipboard = LocalClipboardManager.current
+    Sheet(title, onClose) {
+        if (showLabel) {
+            Field(label, { label = it }, "Name, for example Work", Modifier.fillMaxWidth())
+            Gap(10.dp)
+        }
+        Field(key, { key = it }, "sk-ant-api03-...", Modifier.fillMaxWidth(), style = Type.mono, keyboard = keyKeys) {
+            IconBtn(Icons.paste, "Paste") { clipboard.getText()?.text?.let { key = it.trim() } }
+        }
+        if (showLabel) {
+            Gap(10.dp)
+            Field(limit, { limit = it }, "Monthly limit", Modifier.fillMaxWidth(), prefix = "$", keyboard = moneyKeys)
+        }
+        Gap(16.dp)
+        Row {
+            Fill()
+            Plain("Cancel", colors.ink2, onClose)
+            Gap(8.dp)
+            Filled(confirm, colors.ink, { onSave(label, key, limit.toDoubleOrNull() ?: 200.0) }, ink = colors.onInk, enabled = key.trim().length > 20)
+        }
+    }
+}
+
+@Composable
+private fun AmountDialog(title: String, current: Double, onClose: () -> Unit, onSave: (Double) -> Unit) {
+    var text by remember { mutableStateOf(if (current % 1.0 == 0.0) current.toInt().toString() else current.toString()) }
+    Sheet(title, onClose) {
+        Field(text, { text = it }, "Amount", Modifier.fillMaxWidth(), prefix = "$", keyboard = moneyKeys)
+        Gap(16.dp)
+        Row {
+            Fill()
+            Plain("Cancel", colors.ink2, onClose)
+            Gap(8.dp)
+            Filled("Save", colors.ink, { text.toDoubleOrNull()?.let(onSave) }, ink = colors.onInk, enabled = (text.toDoubleOrNull() ?: 0.0) > 0)
+        }
     }
 }

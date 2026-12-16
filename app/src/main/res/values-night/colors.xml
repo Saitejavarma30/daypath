@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="paper">#111312</color>
-    <color name="ink">#ECEDEA</color>
-    <color name="muted">#9AA19E</color>
-    <color name="rule">#2C302E</color>
-    <color name="accent">#6BC7B0</color>
+    <color name="bg">#121110</color>
+    <color name="surface">#1B1A18</color>
+    <color name="ink">#EDEAE3</color>
+    <color name="ink_soft">#A39E94</color>
+    <color name="on_ink">#121110</color>
+    <color name="read">#7ACFB9</color>
+    <color name="read_soft">#163B33</color>
+    <color name="train">#FF9A70</color>
+    <color name="train_soft">#4A2213</color>
+    <color name="jobs">#9BB7F4</color>
+    <color name="jobs_soft">#1B2A4D</color>
 </resources>

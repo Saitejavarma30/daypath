@@ -4,7 +4,42 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:paddingStart="14dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="14dp"
+    android:paddingBottom="10dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_mark" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/widget_heading"
+            android:textColor="@color/ink"
+            android:textSize="13sp" />
+
+        <ImageView
+            android:id="@+id/ask"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:background="@drawable/tile_ask"
+            android:contentDescription="@string/widget_ask"
+            android:padding="6dp"
+            android:src="@drawable/ic_ask" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/read_row"
@@ -14,16 +49,26 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <TextView
-            style="@style/WidgetLabel"
-            android:text="@string/tab_read" />
+        <ImageView
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/tile_read"
+            android:importantForAccessibility="no"
+            android:padding="7dp"
+            android:src="@drawable/ic_read" />
 
-        <TextView
-            android:id="@+id/read_line"
-            style="@style/WidgetLine" />
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView android:id="@+id/read_title" style="@style/WidgetTitle" />
+
+            <TextView android:id="@+id/read_line" style="@style/WidgetLine" />
+        </LinearLayout>
     </LinearLayout>
-
-    <View style="@style/WidgetRule" />
 
     <LinearLayout
         android:id="@+id/train_row"
@@ -33,16 +78,26 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <TextView
-            style="@style/WidgetLabel"
-            android:text="@string/tab_train" />
+        <ImageView
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/tile_train"
+            android:importantForAccessibility="no"
+            android:padding="7dp"
+            android:src="@drawable/ic_train" />
 
-        <TextView
-            android:id="@+id/train_line"
-            style="@style/WidgetLine" />
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView android:id="@+id/train_title" style="@style/WidgetTitle" />
+
+            <TextView android:id="@+id/train_line" style="@style/WidgetLine" />
+        </LinearLayout>
     </LinearLayout>
-
-    <View style="@style/WidgetRule" />
 
     <LinearLayout
         android:id="@+id/jobs_row"
@@ -52,12 +107,24 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <TextView
-            style="@style/WidgetLabel"
-            android:text="@string/tab_jobs" />
+        <ImageView
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/tile_jobs"
+            android:importantForAccessibility="no"
+            android:padding="7dp"
+            android:src="@drawable/ic_jobs" />
 
-        <TextView
-            android:id="@+id/jobs_line"
-            style="@style/WidgetLine" />
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView android:id="@+id/jobs_title" style="@style/WidgetTitle" />
+
+            <TextView android:id="@+id/jobs_line" style="@style/WidgetLine" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

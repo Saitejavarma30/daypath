@@ -81,7 +81,7 @@ class KeyPoolTest {
 
     @Test
     fun trimKeepsSavedAndAppliedJobs() {
-        val jobs = (1..400).map { Job("$it", "t", "c", url = "u$it", foundAt = it.toLong(), status = if (it == 1) JobStatus.APPLIED else JobStatus.NEW) }
+        val jobs = (1..400).map { Job("$it", "t", "c", "l", "u$it", "s", "f", "p", foundAt = it.toLong(), status = if (it == 1) JobStatus.APPLIED else JobStatus.NEW) }
         val trimmed = Planner.trimJobs(jobs)
         assertEquals(300, trimmed.size)
         assertTrue(trimmed.any { it.id == "1" })

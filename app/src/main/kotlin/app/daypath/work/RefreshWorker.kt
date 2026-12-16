@@ -21,12 +21,11 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val app = applicationContext as App
         val state = app.store.state.value
         if (!state.backgroundRefresh || state.keys.isEmpty()) return Result.success()
-        val profile = state.profile
         try {
             val sinceSearch = System.currentTimeMillis() - state.lastJobSearchAt
-            if (profile.jobsReady && sinceSearch > TimeUnit.HOURS.toMillis(10)) app.planner.searchJobs()
-            if (profile.readingReady && state.reading.none { !it.finished }) app.planner.writeNextReadingSet()
-            if (profile.gymReady && state.workouts.none { !it.finished }) app.planner.planNextWorkout()
+            if (sinceSearch > TimeUnit.HOURS.toMillis(10)) app.planner.searchJobs()
+            if (state.reading.none { !it.finished }) app.planner.writeNextReadingSet()
+            if (state.workouts.none { !it.finished }) app.planner.planNextWorkout()
         } catch (e: AssistantError) {
             // Out of budget, offline or declined: leave it for the next run or for the user.
         } catch (e: Exception) {

@@ -3,6 +3,8 @@ package app.daypath.ai
 import android.content.Context
 import app.daypath.data.AppState
 import app.daypath.data.Card
+import app.daypath.data.Catalogue
+import app.daypath.data.Pictures
 import app.daypath.data.Exercise
 import app.daypath.data.Job
 import app.daypath.data.JobStatus
@@ -17,6 +19,9 @@ import com.anthropic.models.messages.OutputConfig
 import com.anthropic.models.messages.Tool
 import com.anthropic.models.messages.WebSearchTool20260318
 import com.fasterxml.jackson.databind.JsonNode
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -24,7 +29,7 @@ import java.util.concurrent.TimeUnit
 
 /** Writes the next reading set, the next workout and the job list, each from what was
  *  actually done before. Nothing here is tied to the calendar: item N+1 follows item N. */
-class Planner(context: Context, private val store: Store, private val claude: Claude) {
+class Planner(context: Context, private val store: Store, private val claude: Claude, private val catalogue: Catalogue) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val styleRules: String = Prompts.styleRules(
         context.applicationContext.assets.open("style_rules.txt").bufferedReader().use { it.readText() },
@@ -37,11 +42,11 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
 
     private val state: AppState get() = store.state.value
 
-    fun base(maxTokens: Long = 16000L): MessageCreateParams.Builder =
+    fun base(maxTokens: Long = 16000L, context: String = ""): MessageCreateParams.Builder =
         MessageCreateParams.builder()
             .model(state.profile.model)
             .maxTokens(maxTokens)
-            .system(Prompts.system(state.profile.about, styleRules))
+            .system(Prompts.system(state.profile.about, styleRules) + if (context.isEmpty()) "" else "\n\n" + context)
 
     // ---- Reading ----
 
@@ -49,9 +54,9 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
     private data class SetDraft(val topic: String, val title: String, val why: String, val cards: List<CardDraft>)
 
     @Serializable
-    private data class CardDraft(val title: String, val body: String, val takeaway: String)
+    private data class CardDraft(val title: String, val body: String, val takeaway: String, val picture: String = "")
 
-    suspend fun writeNextReadingSet(request: String = "", replaceUnfinished: Boolean = false): ReadingSet {
+    suspend fun writeNextReadingSet(request: String = "", replaceUnfinished: Boolean = false, onStep: (String) -> Unit = {}): ReadingSet {
         if (replaceUnfinished) store.update { st -> st.copy(reading = st.reading.filter { it.finished }) }
         val s = state
         s.reading.firstOrNull { !it.finished }?.let { return it }
@@ -60,14 +65,19 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
             .outputConfig(Requests.jsonFormat(Schemas.readingSet))
             .addUserMessage(Prompts.readingSet(s, number, request, System.currentTimeMillis(), skill("reading")))
             .build()
+        onStep("Writing the cards for set $number")
         val draft = json.decodeFromString<SetDraft>(jsonText(claude.send("reading", params)))
+        onStep("Finding a picture for each card")
+        val pictures = coroutineScope { draft.cards.map { async { Pictures.wikipedia(it.picture) } }.awaitAll() }
         val set = ReadingSet(
             id = UUID.randomUUID().toString(),
             number = number,
             topic = draft.topic,
             title = draft.title,
             why = draft.why,
-            cards = draft.cards.map { Card(UUID.randomUUID().toString(), it.title, it.body, it.takeaway) },
+            cards = draft.cards.mapIndexed { i, it ->
+                Card(UUID.randomUUID().toString(), it.title, it.body, it.takeaway, image = pictures[i]?.url.orEmpty(), imageCredit = pictures[i]?.article.orEmpty())
+            },
             createdAt = System.currentTimeMillis(),
         )
         store.update { st -> if (st.reading.any { !it.finished }) st else st.copy(reading = st.reading + set) }
@@ -77,20 +87,21 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
     // ---- Gym ----
 
     @Serializable
-    private data class WorkoutDraft(val name: String, val focus: String, val note: String, val exercises: List<ExerciseDraft>)
+    private data class WorkoutDraft(val name: String, val focus: String, val note: String, val minutes: Int = 0, val exercises: List<ExerciseDraft>)
 
     @Serializable
-    private data class ExerciseDraft(val name: String, val target: String, val rest: String, val cue: String)
+    private data class ExerciseDraft(val name: String, val target: String, val rest: String, val cue: String, val photo: String = "")
 
-    suspend fun planNextWorkout(request: String = "", replaceUnfinished: Boolean = false): Workout {
+    suspend fun planNextWorkout(request: String = "", replaceUnfinished: Boolean = false, onStep: (String) -> Unit = {}): Workout {
         if (replaceUnfinished) store.update { st -> st.copy(workouts = st.workouts.filter { it.finished }) }
         val s = state
         s.workouts.firstOrNull { !it.finished }?.let { return it }
         val number = (s.workouts.maxOfOrNull { it.number } ?: 0) + 1
         val params = base()
             .outputConfig(Requests.jsonFormat(Schemas.workout))
-            .addUserMessage(Prompts.workout(s, number, request, System.currentTimeMillis(), skill("gym")))
+            .addUserMessage(Prompts.workout(s, number, request, System.currentTimeMillis(), skill("gym"), catalogue.forPrompt()))
             .build()
+        onStep("Planning session $number from your log")
         val draft = json.decodeFromString<WorkoutDraft>(jsonText(claude.send("workout", params)))
         val workout = Workout(
             id = UUID.randomUUID().toString(),
@@ -98,7 +109,8 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
             name = draft.name,
             focus = draft.focus,
             note = draft.note,
-            exercises = draft.exercises.map { Exercise(it.name, it.target, it.rest, it.cue) },
+            exercises = draft.exercises.map { Exercise(it.name, it.target, it.rest, it.cue, photo = it.photo.trim().takeIf(catalogue::has).orEmpty()) },
+            minutes = draft.minutes,
             createdAt = System.currentTimeMillis(),
         )
         store.update { st -> if (st.workouts.any { !it.finished }) st else st.copy(workouts = st.workouts + workout) }
@@ -122,14 +134,16 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
     )
 
     /** Returns how many openings were new. */
-    suspend fun searchJobs(): Int {
+    suspend fun searchJobs(onStep: (String) -> Unit = {}): Int {
         val s = state
         val params = base()
             .addTool(WebSearchTool20260318.builder().maxUses(10L).build())
             .addTool(Requests.recordJobsTool())
             .addUserMessage(Prompts.jobSearch(s, skill("jobs")))
             .build()
+        onStep("Searching the job portals")
         val reply = claude.send("jobs", params)
+        onStep("Adding the new openings to your list")
         val input = reply.content().firstNotNullOfOrNull { block ->
             block.toolUse().orElse(null)?.takeIf { it.name() == Requests.RECORD_JOBS }
         }
@@ -158,7 +172,7 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
     fun plainText(message: Message): String =
         message.content().mapNotNull { it.text().orElse(null)?.text() }.joinToString("").trim()
 
-    private fun jsonText(message: Message): String {
+    fun jsonText(message: Message): String {
         val text = plainText(message)
         val start = text.indexOf('{')
         val end = text.lastIndexOf('}')

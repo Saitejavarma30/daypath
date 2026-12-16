@@ -2,17 +2,32 @@ package app.daypath
 
 import app.daypath.ai.KeyPool
 import app.daypath.data.AppState
+import app.daypath.data.Area
 import app.daypath.data.Card
 import app.daypath.data.Exercise
 import app.daypath.data.JobStatus
 import app.daypath.data.KeySlot
-import app.daypath.data.Profile
+import app.daypath.data.Pictures
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import java.util.UUID
 
 /** Everything the screens can do. State changes go through the store; requests to Claude
  *  go through [Tasks] so they outlive the screen. */
 class Actions(private val app: App) {
     private val store get() = app.store
+
+    /** Makes sure something is waiting in each area. Called when the app opens and when a
+     *  key is added, so nothing has to be set up or asked for by hand. */
+    fun prepare() {
+        val s = store.state.value
+        if (s.keys.isEmpty()) return
+        if (s.reading.none { !it.finished } && Tasks.READING !in Tasks.errors.value) writeNextSet()
+        if (s.workouts.none { !it.finished } && Tasks.WORKOUT !in Tasks.errors.value) planNextWorkout()
+        if (s.lastJobSearchAt == 0L && Tasks.JOBS !in Tasks.errors.value) searchJobs()
+    }
 
     // Reading
 
@@ -28,20 +43,22 @@ class Actions(private val app: App) {
     fun toggleKept(setId: String, cardId: String) = editCard(setId, cardId) { it.copy(kept = !it.kept) }
     fun toggleUnclear(setId: String, cardId: String) = editCard(setId, cardId) { it.copy(unclear = !it.unclear) }
 
-    fun writeNextSet(request: String = "") = Tasks.run(Tasks.READING) { app.planner.writeNextReadingSet(request) }
+    fun writeNextSet(request: String = "") = Tasks.run(Tasks.READING, "Choosing what comes next") {
+        app.planner.writeNextReadingSet(request) { Tasks.step(Tasks.READING, it) }
+    }
 
     /** Finishing a set is what moves the sequence on; the next one is written straight away. */
     fun finishSet(setId: String) {
         val now = System.currentTimeMillis()
         store.update { s ->
             s.copy(reading = s.reading.map { set ->
-                if (set.id != setId) set else set.copy(finishedAt = now, cards = set.cards.map { it.copy(seen = true) })
+                if (set.id != setId || set.finished) set else set.copy(finishedAt = now, cards = set.cards.map { it.copy(seen = true) })
             })
         }
         writeNextSet()
     }
 
-    // Gym
+    // Training
 
     private fun editExercise(workoutId: String, index: Int, change: (Exercise) -> Exercise) {
         store.update { s ->
@@ -51,10 +68,17 @@ class Actions(private val app: App) {
         }
     }
 
-    fun toggleExercise(workoutId: String, index: Int) = editExercise(workoutId, index) { it.copy(done = !it.done) }
+    fun setDone(workoutId: String, index: Int, done: Boolean) = editExercise(workoutId, index) { it.copy(done = done) }
     fun setActual(workoutId: String, index: Int, text: String) = editExercise(workoutId, index) { it.copy(actual = text) }
 
-    fun planNextWorkout(request: String = "") = Tasks.run(Tasks.WORKOUT) { app.planner.planNextWorkout(request) }
+    fun planNextWorkout(request: String = "") = Tasks.run(Tasks.WORKOUT, "Reading your training log") {
+        val workout = app.planner.planNextWorkout(request) { Tasks.step(Tasks.WORKOUT, it) }
+        // Fetch the photos now so they are on the phone before the gym.
+        val loader = SingletonImageLoader.get(app)
+        workout.exercises.filter { it.photo.isNotEmpty() }.forEach { e ->
+            repeat(2) { frame -> loader.enqueue(ImageRequest.Builder(app).data(Pictures.exercise(e.photo, frame)).build()) }
+        }
+    }
 
     fun finishWorkout(workoutId: String, effort: Int, comment: String) {
         val now = System.currentTimeMillis()
@@ -66,46 +90,64 @@ class Actions(private val app: App) {
         planNextWorkout()
     }
 
-    /** Drops an unfinished session so a different one can be planned. */
-    fun discardWorkout(workoutId: String) {
-        store.update { s -> s.copy(workouts = s.workouts.filterNot { it.id == workoutId && !it.finished }) }
-    }
-
     // Jobs
 
-    fun searchJobs() = Tasks.run(Tasks.JOBS) { app.planner.searchJobs() }
+    fun searchJobs() = Tasks.run(Tasks.JOBS, "Reading what you are looking for") {
+        app.planner.searchJobs { Tasks.step(Tasks.JOBS, it) }
+    }
 
     fun setJobStatus(id: String, status: JobStatus) {
         store.update { s -> s.copy(jobs = s.jobs.map { if (it.id == id) it.copy(status = status) else it }) }
     }
 
-    // Ask
+    // Chat
 
-    fun ask(question: String) = Tasks.run(Tasks.ASK) { app.planner.ask(question.trim()) }
-    fun clearChat() {
-        store.update { it.copy(chat = emptyList()) }
+    private val _moves = MutableSharedFlow<Area>(extraBufferCapacity = 4)
+
+    /** Emits the thread a question was handed to, so the screen can follow it there. */
+    val moves: SharedFlow<Area> get() = _moves
+
+    fun ask(area: Area, text: String) {
+        val message = text.trim()
+        if (message.isEmpty()) return
+        store.say(area, fromUser = true, text = message)
+        answer(area)
     }
 
-    // Settings
-
-    fun saveProfile(profile: Profile) {
-        store.update { it.copy(profile = profile) }
+    /** Answers the newest message of a thread. Also used to retry after a failure. */
+    fun answer(area: Area) {
+        val name = Tasks.chat(area.id)
+        Tasks.run(name, "Reading your message") {
+            val moved = app.assistant.answer(area) { Tasks.step(name, it) } ?: return@run
+            val question = store.messages(area).lastOrNull { it.fromUser }?.text ?: return@run
+            store.say(moved, fromUser = true, text = question)
+            _moves.tryEmit(moved)
+            answer(moved)
+        }
     }
+
+    fun clearChat(area: Area) = store.clearChat(area)
+
+    // Keys and limits
 
     fun addKey(label: String, secret: String, limitUsd: Double) {
         val id = UUID.randomUUID().toString()
-        app.secrets.put(id, secret)
+        app.secrets.put(id, secret.trim())
         store.update { s ->
             val name = label.trim().ifEmpty { "Key ${s.keys.size + 1}" }
             s.copy(keys = s.keys + KeySlot(id, name, limitUsd))
         }
+        Tasks.clearError(Tasks.READING)
+        Tasks.clearError(Tasks.WORKOUT)
+        Tasks.clearError(Tasks.JOBS)
+        prepare()
     }
 
     /** The stored key in full. Shown in Settings because this phone has one user. */
     fun keyText(id: String): String = app.secrets.get(id) ?: ""
 
     fun replaceKey(id: String, secret: String) {
-        app.secrets.put(id, secret)
+        app.secrets.put(id, secret.trim())
         unblockKey(id)
     }
 
@@ -138,9 +180,7 @@ class Actions(private val app: App) {
     }
 
     companion object {
-        fun spentThisMonth(state: AppState): Double {
-            val month = KeyPool.monthOf(System.currentTimeMillis())
-            return KeyPool.totalSpent(state.keys, month)
-        }
+        fun spentThisMonth(state: AppState): Double =
+            KeyPool.totalSpent(KeyPool.rollMonth(state.keys, KeyPool.monthOf(System.currentTimeMillis())), KeyPool.monthOf(System.currentTimeMillis()))
     }
 }

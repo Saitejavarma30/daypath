@@ -1,38 +1,71 @@
 package app.daypath
 
 import app.daypath.ai.AssistantError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Long requests run here, not in a screen's scope, so leaving the app does not cancel them. */
+/** A piece of work in progress: the steps finished so far, then the one under way. */
+data class Run(val steps: List<String>, val startedAt: Long) {
+    val current: String get() = steps.lastOrNull().orEmpty()
+}
+
+/** Runs requests to Claude outside any screen, so leaving a screen does not cancel them,
+ *  and tells the screens what is running, at which step, and what failed. */
 object Tasks {
     const val READING = "reading"
     const val WORKOUT = "workout"
     const val JOBS = "jobs"
-    const val ASK = "ask"
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val busy = MutableStateFlow<Set<String>>(emptySet())
-    val errors = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Chat runs are named after their thread. */
+    fun chat(areaId: String) = "chat:$areaId"
 
-    fun run(name: String, block: suspend () -> Unit) {
-        if (name in busy.value) return
-        busy.update { it + name }
-        errors.update { it - name }
-        scope.launch {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val jobs = HashMap<String, Job>()
+
+    private val _running = MutableStateFlow<Map<String, Run>>(emptyMap())
+    val running: StateFlow<Map<String, Run>> get() = _running
+
+    private val _errors = MutableStateFlow<Map<String, String>>(emptyMap())
+    val errors: StateFlow<Map<String, String>> get() = _errors
+
+    fun step(name: String, text: String) {
+        _running.update { all ->
+            val run = all[name] ?: return@update all
+            if (run.current == text) all else all + (name to run.copy(steps = run.steps + text))
+        }
+    }
+
+    @Synchronized
+    fun run(name: String, firstStep: String, work: suspend () -> Unit) {
+        if (_running.value.containsKey(name)) return
+        _running.update { it + (name to Run(listOf(firstStep), System.currentTimeMillis())) }
+        _errors.update { it - name }
+        jobs[name] = scope.launch {
             try {
-                block()
+                work()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: AssistantError) {
-                errors.update { it + (name to (e.message ?: "Something went wrong.")) }
+                _errors.update { it + (name to (e.message ?: "Something went wrong.")) }
             } catch (e: Exception) {
-                errors.update { it + (name to "Something went wrong: ${e.javaClass.simpleName}. ${e.message ?: ""}".trim()) }
+                _errors.update { it + (name to "Something went wrong: ${e.message ?: e.javaClass.simpleName}") }
             } finally {
-                busy.update { it - name }
+                _running.update { it - name }
             }
         }
     }
+
+    @Synchronized
+    fun stop(name: String) {
+        jobs.remove(name)?.cancel()
+    }
+
+    fun clearError(name: String) = _errors.update { it - name }
 }

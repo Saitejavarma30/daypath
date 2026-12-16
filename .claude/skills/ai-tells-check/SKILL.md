@@ -75,13 +75,27 @@ generated interfaces; they are opinion, and the fashion moves, so the rule under
 
 ## This app's own decisions
 
-Keep to these so the app stays consistent, and change them here if the owner changes them.
+The owner had the app designed (design canvas, December 2026) and asked for it to be built
+that way. The design is the reference; where a general sign above disagrees with it, the
+design wins, because it was chosen on purpose. Change this section when the owner changes
+the design.
 
-- Colour: near-black ink on white (inverse at night), one accent, a dark teal-green
-  (`Ink.accent`). No second accent. Red only for errors.
-- Shape: 2dp corners on inputs and buttons. Sections are separated by hairlines and
-  space, not cards.
-- Type: the system typeface. Numbers in tables use tabular figures. Sentence case everywhere.
-- Navigation: text tabs, no icons.
+- Colour: warm paper background with near-black ink, inverse at night. Three area colours
+  and no others: Moss for Read, Ember for Train, Ink blue for Jobs, each with a soft fill.
+  Red only for errors. All tokens are in `ui/Theme.kt`; no colour literals in screens.
+- Type: Newsreader for headlines and reading cards, Inter for the interface, JetBrains Mono
+  for sets, reps, loads and key text. Sentence case everywhere.
+- Shape: radii from the scale 6, 10, 14, 16, 18, 20, 24, 28 dp. Cards have a 1 dp outline;
+  shadow only on the reading card, the open exercise and floating buttons, 6 dp at most.
+  No card inside a card.
+- Icons: the app's own stroke set in `ui/Icons.kt`. No emoji, no sparkle icons.
+- States: every area shows one of ready, working, failed or nothing yet, in words. Work in
+  progress lists its steps. A failure names the reason and offers Retry.
+- Chips and badges carry state or a number. None are decoration.
+- Pictures: real photos or diagrams only (Wikipedia lead images, Free Exercise DB). No
+  generated art, no stock illustration.
+- No setup forms. Defaults are filled in and the chat changes them.
 - Voice: short and plain, second person, no exclamation marks, no cheerleading. Numbers and
   units instead of adjectives.
+
+`tools/ai_tells.py` enforces the radius scale and the shadow limit.

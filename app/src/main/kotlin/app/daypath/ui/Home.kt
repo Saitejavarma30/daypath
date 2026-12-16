@@ -1,0 +1,182 @@
+package app.daypath.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import app.daypath.Route
+import app.daypath.Tasks
+import app.daypath.View
+import app.daypath.data.Area
+import app.daypath.data.JobStatus
+import app.daypath.data.Pictures
+
+@Composable
+fun HomeScreen(v: View) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.mark(colors.ink, colors.train.main), null, Modifier.size(24.dp), Color.Unspecified)
+            Gap(8.dp)
+            T("Daypath", Type.title, modifier = Modifier.weight(1f))
+            IconBtn(Icons.settings, "Settings") { v.nav.go(Route.Settings) }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            T("Up next", Type.display, modifier = Modifier.padding(start = 4.dp, bottom = 16.dp))
+            ReadBlock(v)
+            Gap(12.dp)
+            TrainBlock(v)
+            Gap(12.dp)
+            JobsBlock(v)
+            Gap(8.dp)
+        }
+        AskBar("Ask or tell Daypath...") { text ->
+            v.nav.go(Route.Thread(Area.MAIN))
+            v.act.ask(Area.MAIN, text)
+        }
+    }
+}
+
+@Composable
+private fun BlockHead(area: Area, status: Status) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AreaTile(area)
+        Gap(10.dp)
+        T(area.title, Type.label, modifier = Modifier.weight(1f))
+        StatusChip(status, colors.tone(area))
+    }
+    Gap(12.dp)
+}
+
+/** The working and failed halves are the same for all three areas. Returns true when it drew one. */
+@Composable
+private fun WorkingOrFailed(v: View, area: Area, task: String, working: String, failed: String, hasContent: Boolean, retry: () -> Unit): Boolean {
+    val run = v.running[task]
+    val error = v.errors[task]
+    val tone = colors.tone(area)
+    if (run != null && !hasContent) {
+        BlockHead(area, Status.WORKING)
+        T(working, Type.title)
+        Gap(10.dp)
+        Bar(null, tone.main)
+        Gap(10.dp)
+        T(run.current + ". You can close the app.", Type.small, colors.ink3)
+        return true
+    }
+    if (error != null && !hasContent) {
+        BlockHead(area, Status.FAILED)
+        T(failed, Type.title)
+        Gap(4.dp)
+        T(error, Type.small, colors.ink2)
+        Gap(12.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tonal("Retry", Tone(colors.error, colors.errorSoft, colors.onErrorSoft), retry, icon = Icons.retry)
+            Gap(8.dp)
+            Plain("Check keys", colors.error, { v.nav.go(Route.Settings) })
+        }
+        return true
+    }
+    return false
+}
+
+@Composable
+private fun ReadBlock(v: View) = Block(padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+    val set = v.s.reading.firstOrNull { !it.finished }
+    val number = (v.s.reading.maxOfOrNull { it.number } ?: 0) + 1
+    if (WorkingOrFailed(v, Area.READ, Tasks.READING, "Writing set $number", "Couldn't write set $number", set != null) { v.act.writeNextSet() }) return@Block
+    if (set == null) {
+        BlockHead(Area.READ, Status.NOTHING)
+        T("No set waiting", Type.title)
+        Gap(12.dp)
+        Filled("Write set $number", colors.read.main, { v.act.writeNextSet() })
+        return@Block
+    }
+    BlockHead(Area.READ, Status.READY)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            T("Set ${set.number} · ${set.topic} · ${set.cards.size} cards", Type.small, colors.ink3, maxLines = 1)
+            Gap(2.dp)
+            T(set.title, Type.headline.copy(fontSize = Type.listSerif.fontSize * 1.2f, lineHeight = Type.listSerif.lineHeight * 1.15f), maxLines = 3)
+        }
+        val picture = set.cards.firstOrNull { it.image.isNotEmpty() }?.image.orEmpty()
+        if (picture.isNotEmpty()) {
+            Gap(12.dp)
+            Photo(picture, "", Modifier.width(76.dp), ratio = 1f, radius = 12.dp)
+        }
+    }
+    Gap(12.dp)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val started = set.cards.any { it.seen }
+        Filled(if (started) "Continue set" else "Start set", colors.read.main, { v.nav.tab(1); v.nav.go(Route.Reader(set.id)) })
+        Gap(8.dp)
+        Plain("Preview", colors.read.main, { v.nav.tab(1) })
+    }
+}
+
+@Composable
+private fun TrainBlock(v: View) = Block {
+    val w = v.s.workouts.firstOrNull { !it.finished }
+    val number = (v.s.workouts.maxOfOrNull { it.number } ?: 0) + 1
+    if (WorkingOrFailed(v, Area.TRAIN, Tasks.WORKOUT, "Planning session $number", "Couldn't plan session $number", w != null) { v.act.planNextWorkout() }) return@Block
+    if (w == null) {
+        BlockHead(Area.TRAIN, Status.NOTHING)
+        T("No session waiting", Type.title)
+        Gap(12.dp)
+        Tonal("Plan session $number", colors.train, { v.act.planNextWorkout() })
+        return@Block
+    }
+    BlockHead(Area.TRAIN, Status.READY)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            T("Session ${w.number} · ${w.name}", Type.title, maxLines = 2)
+            Gap(2.dp)
+            val length = if (w.minutes > 0) " · about ${w.minutes} min" else ""
+            T(if (w.doneCount > 0) "${w.doneCount} of ${w.exercises.size} done$length" else "${w.exercises.size} blocks$length", Type.small, colors.ink3)
+        }
+        val photo = w.exercises.firstOrNull { !it.done && it.photo.isNotEmpty() }?.photo.orEmpty()
+        if (photo.isNotEmpty()) {
+            Gap(12.dp)
+            Photo(Pictures.exercise(photo, 0), "", Modifier.width(76.dp), ratio = 1f, radius = 12.dp)
+        }
+    }
+    Gap(12.dp)
+    Tonal(if (w.doneCount > 0) "Continue session" else "Open session", colors.train, { v.nav.tab(2) })
+}
+
+@Composable
+private fun JobsBlock(v: View) = Block {
+    val new = v.s.jobs.filter { it.status == JobStatus.NEW }
+    val run = v.running[Tasks.JOBS]
+    if (WorkingOrFailed(v, Area.JOBS, Tasks.JOBS, "Searching the job portals", "The job search failed", new.isNotEmpty()) { v.act.searchJobs() }) return@Block
+    if (new.isEmpty()) {
+        BlockHead(Area.JOBS, Status.NOTHING)
+        T(if (v.s.lastJobSearchAt == 0L) "No openings yet" else "Nothing new since the last search", Type.title)
+        Gap(4.dp)
+        T("Searching for: ${v.s.profile.jobTitles}, ${v.s.profile.jobLocations}. Tell the chat to change it.", Type.small, colors.ink2)
+        Gap(12.dp)
+        Filled("Search now", colors.jobs.main, { v.act.searchJobs() }, icon = Icons.search)
+        return@Block
+    }
+    BlockHead(Area.JOBS, if (run != null) Status.WORKING else Status.READY)
+    T(if (new.size == 1) "1 new opening" else "${new.size} new openings", Type.title)
+    Gap(2.dp)
+    T("${new.first().title}, ${new.first().company}", Type.small, colors.ink3, maxLines = 1)
+    if (run != null) {
+        Gap(10.dp)
+        Bar(null, colors.jobs.main)
+        Gap(8.dp)
+        T(run.current + ". The current list stays until the new one is ready.", Type.small, colors.ink3)
+    }
+    Gap(12.dp)
+    Tonal("See ${new.size} new", colors.jobs, { v.nav.tab(3) })
+}

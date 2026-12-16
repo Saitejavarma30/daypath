@@ -1,191 +1,393 @@
 package app.daypath.ui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import app.daypath.Run
+import app.daypath.data.Area
+import coil3.compose.AsyncImage
 
-/** One accent on black and white. See .claude/skills/ai-tells-check for why. */
-object Ink {
-    val accentLight = Color(0xFF0F5C4D)
-    val accentDark = Color(0xFF6BC7B0)
-    val shape = RoundedCornerShape(2.dp)
+@Composable
+fun T(
+    text: String,
+    style: TextStyle = Type.body,
+    color: Color = Color.Unspecified,
+    modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE,
+    align: TextAlign? = null,
+) = Text(text, modifier, color = color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, textAlign = align)
+
+@Composable
+fun Gap(size: Dp) = Spacer(Modifier.size(size))
+
+@Composable
+fun RowScope.Fill() = Spacer(Modifier.weight(1f))
+
+fun areaIcon(area: Area): ImageVector = when (area) {
+    Area.READ -> Icons.read
+    Area.TRAIN -> Icons.train
+    Area.JOBS -> Icons.jobs
+    Area.MAIN -> Icons.chat
 }
 
-private val light = lightColorScheme(
-    primary = Ink.accentLight,
-    onPrimary = Color.White,
-    background = Color.White,
-    onBackground = Color(0xFF141615),
-    surface = Color.White,
-    onSurface = Color(0xFF141615),
-    onSurfaceVariant = Color(0xFF5F6663),
-    outline = Color(0xFF8A908D),
-    outlineVariant = Color(0xFFD9DCDA),
-    error = Color(0xFFB3261E),
-)
-
-private val dark = darkColorScheme(
-    primary = Ink.accentDark,
-    onPrimary = Color(0xFF06231D),
-    background = Color(0xFF111312),
-    onBackground = Color(0xFFECEDEA),
-    surface = Color(0xFF111312),
-    onSurface = Color(0xFFECEDEA),
-    onSurfaceVariant = Color(0xFF9AA19E),
-    outline = Color(0xFF6E7572),
-    outlineVariant = Color(0xFF2C302E),
-    error = Color(0xFFF2B8B5),
-)
-
-private val type = Typography().let { base ->
-    base.copy(
-        headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold),
-        titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold),
-        bodyLarge = TextStyle(fontSize = 17.sp, lineHeight = 26.sp),
-        bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 21.sp),
-        labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp),
-        labelLarge = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+/** A white block with a hairline edge: the list card of the design. */
+@Composable
+fun Block(
+    modifier: Modifier = Modifier,
+    radius: Dp = 20.dp,
+    fill: Color = colors.surface,
+    padding: PaddingValues = PaddingValues(16.dp),
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(radius)
+    Column(
+        modifier.fillMaxWidth().clip(shape).background(fill).border(1.dp, colors.outline, shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(padding),
+        content = content,
     )
 }
 
 @Composable
-fun DaypathTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light, typography = type, content = content)
-}
-
-@Composable
-fun Label(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = modifier)
-}
-
-@Composable
-fun Muted(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
-}
-
-@Composable
-fun Rule(modifier: Modifier = Modifier) {
-    HorizontalDivider(modifier, thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
-}
-
-@Composable
-fun Gap(height: Int) {
-    Spacer(Modifier.height(height.dp))
-}
-
-@Composable
-fun MainButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = Ink.shape,
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-    ) { Text(text) }
-}
-
-@Composable
-fun LineButton(text: String, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = Ink.shape,
-        modifier = modifier,
-        border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (selected) colors.primary else Color.Transparent,
-            contentColor = if (selected) colors.onPrimary else colors.onSurface,
-        ),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-    ) { Text(text) }
-}
-
-@Composable
-fun PlainButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = modifier, shape = Ink.shape, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
-        Text(text)
+fun IconBtn(icon: ImageVector, label: String, tint: Color = colors.ink, onClick: () -> Unit) {
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick), Alignment.Center) {
+        Icon(icon, label, Modifier.size(24.dp), tint)
     }
 }
 
 @Composable
-fun Field(
-    value: String,
-    onChange: (String) -> Unit,
-    label: String,
-    modifier: Modifier = Modifier,
-    lines: Int = 1,
-    help: String = "",
-    keyboard: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+private fun ButtonBase(
+    text: String, fill: Color, ink: Color, onClick: () -> Unit, modifier: Modifier, icon: ImageVector?, enabled: Boolean,
+    edge: Color = Color.Transparent, height: Dp = 48.dp, wide: Boolean = true,
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(label) },
-        supportingText = if (help.isEmpty()) null else ({ Text(help) }),
-        modifier = modifier.fillMaxWidth(),
-        shape = Ink.shape,
-        singleLine = lines == 1,
-        minLines = lines,
-        keyboardOptions = keyboard,
-    )
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier.height(height).clip(shape).background(if (enabled) fill else colors.surface3).border(1.dp, edge, shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = if (wide) 20.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+    ) {
+        val tint = if (enabled) ink else colors.ink3
+        if (icon != null) {
+            Icon(icon, null, Modifier.size(20.dp), tint)
+            Gap(8.dp)
+        }
+        T(text, Type.label, tint, maxLines = 1)
+    }
 }
 
+/** The one main action of a screen, in the area's own colour. */
 @Composable
-fun ErrorLine(text: String?) {
-    if (text.isNullOrBlank()) return
-    Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+fun Filled(text: String, fill: Color, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, ink: Color = colors.onArea, enabled: Boolean = true, height: Dp = 48.dp) =
+    ButtonBase(text, fill, ink, onClick, modifier, icon, enabled, height = height)
+
+@Composable
+fun Tonal(text: String, tone: Tone, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) =
+    ButtonBase(text, tone.soft, tone.onSoft, onClick, modifier, icon, enabled)
+
+@Composable
+fun Outlined(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, height: Dp = 48.dp) =
+    ButtonBase(text, colors.surface, colors.ink, onClick, modifier, icon, true, edge = colors.outline, height = height)
+
+@Composable
+fun Plain(text: String, color: Color, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) =
+    ButtonBase(text, Color.Transparent, color, onClick, modifier, icon, true, wide = false)
+
+@Composable
+fun Spinner(color: Color = colors.ink2, size: Dp = 14.dp) =
+    CircularProgressIndicator(Modifier.size(size), color = color, strokeWidth = 2.dp, trackColor = colors.outline, strokeCap = StrokeCap.Round)
+
+@Composable
+fun Bar(fraction: Float?, color: Color, modifier: Modifier = Modifier) {
+    val m = modifier.fillMaxWidth().height(4.dp).clip(CircleShape)
+    if (fraction == null) LinearProgressIndicator(m, color = color, trackColor = colors.surface3, strokeCap = StrokeCap.Round)
+    else LinearProgressIndicator({ fraction.coerceIn(0f, 1f) }, m, color = color, trackColor = colors.surface3, strokeCap = StrokeCap.Round, gapSize = 0.dp, drawStopIndicator = {})
 }
 
-/** A row of text choices with an underline on the selected one. */
+enum class Status { READY, WORKING, FAILED, NOTHING }
+
 @Composable
-fun Choices(options: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        options.forEachIndexed { i, option ->
-            val on = i == selected
-            TextButton(onClick = { onSelect(i) }, shape = Ink.shape, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) {
-                Text(
-                    option,
-                    color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                )
+fun StatusChip(status: Status, tone: Tone, text: String? = null) {
+    val (fill, ink) = when (status) {
+        Status.READY -> tone.soft to tone.onSoft
+        Status.FAILED -> colors.errorSoft to colors.onErrorSoft
+        else -> colors.surface2 to colors.ink2
+    }
+    Row(Modifier.height(24.dp).clip(RoundedCornerShape(8.dp)).background(fill).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        when (status) {
+            Status.READY -> Box(Modifier.size(6.dp).clip(CircleShape).background(tone.main))
+            Status.WORKING -> Spinner(colors.ink2, 10.dp)
+            Status.FAILED -> Icon(Icons.alert, null, Modifier.size(14.dp), ink)
+            Status.NOTHING -> Box(Modifier.size(7.dp).border(1.5.dp, colors.ink3, CircleShape))
+        }
+        Gap(6.dp)
+        T(text ?: when (status) { Status.READY -> "Ready"; Status.WORKING -> "Working"; Status.FAILED -> "Failed"; Status.NOTHING -> "Nothing yet" }, Type.eyebrow.copy(letterSpacing = TextStyle.Default.letterSpacing), ink)
+    }
+}
+
+/** Small coloured label naming an area, as on chat rows. */
+@Composable
+fun AreaTag(area: Area) {
+    val tone = colors.tone(area)
+    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(tone.soft).padding(horizontal = 7.dp, vertical = 3.dp)) {
+        T(area.title, Type.eyebrow.copy(letterSpacing = TextStyle.Default.letterSpacing), tone.onSoft)
+    }
+}
+
+/** The 32 dp tile with an area's icon. */
+@Composable
+fun AreaTile(area: Area, size: Dp = 32.dp) {
+    val tone = colors.tone(area)
+    Box(Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(tone.soft), Alignment.Center) {
+        Icon(areaIcon(area), null, Modifier.size(size * 0.58f), tone.main)
+    }
+}
+
+/** Work in progress, in plain words: what is finished, what is under way, and a way to stop it. */
+@Composable
+fun StepsCard(title: String, run: Run, tone: Tone, footer: String? = null, onStop: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+    Block(modifier, radius = 18.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Spinner(tone.main, 16.dp)
+            Gap(10.dp)
+            T(title, Type.label, modifier = Modifier.weight(1f))
+            if (onStop != null) Plain("Stop", colors.ink, onStop, icon = Icons.stop)
+        }
+        run.steps.forEachIndexed { i, step ->
+            val current = i == run.steps.lastIndex
+            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (current) Spinner(tone.main, 16.dp) else Icon(Icons.check, null, Modifier.size(16.dp), tone.main)
+                Gap(12.dp)
+                T(step, if (current) Type.label else Type.body, if (current) colors.ink else colors.ink2)
             }
-            if (i < options.lastIndex) Spacer(Modifier.width(12.dp))
+        }
+        if (footer != null) {
+            Gap(12.dp)
+            T(footer, Type.small, colors.ink3)
         }
     }
 }
 
+/** A failure said plainly, with the way out next to it. */
 @Composable
-fun Working(text: String) {
-    Box(Modifier.fillMaxWidth().padding(vertical = 12.dp)) { Muted(text) }
+fun FailCard(title: String, reason: String, onRetry: () -> Unit, onKeys: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+    Block(modifier, radius = 18.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.alert, null, Modifier.size(20.dp), colors.error)
+            Gap(10.dp)
+            T(title, Type.title)
+        }
+        Gap(6.dp)
+        T(reason, Type.body, colors.ink2)
+        Gap(12.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tonal("Retry", Tone(colors.error, colors.errorSoft, colors.onErrorSoft), onRetry, icon = Icons.retry)
+            if (onKeys != null) {
+                Gap(8.dp)
+                Plain("Check keys", colors.error, onKeys)
+            }
+        }
+    }
+}
+
+/** A picture from the network on a quiet placeholder. Nothing is drawn when there is no address. */
+@Composable
+fun Photo(url: String, description: String, modifier: Modifier = Modifier, ratio: Float = 16f / 9f, radius: Dp = 14.dp) {
+    if (url.isBlank()) return
+    AsyncImage(
+        model = url, contentDescription = description, contentScale = ContentScale.Crop,
+        modifier = modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(radius)).background(colors.surface2),
+    )
+}
+
+@Composable
+fun Eyebrow(text: String, color: Color = colors.ink3, modifier: Modifier = Modifier) = T(text.uppercase(), Type.eyebrow, color, modifier)
+
+/** Text field in the design's shape: 52 dp, 16 dp corners, a firm edge. */
+@Composable
+fun Field(
+    value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier,
+    style: TextStyle = Type.bodyL, lines: Int = 1, prefix: String? = null,
+    keyboard: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+    onDone: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier.heightIn(min = 52.dp).clip(shape).background(colors.surface).border(1.5.dp, colors.outline2, shape).padding(start = 16.dp, end = if (trailing == null) 16.dp else 4.dp),
+        verticalAlignment = if (lines == 1) Alignment.CenterVertically else Alignment.Top,
+    ) {
+        if (prefix != null) {
+            T(prefix, style, colors.ink3)
+            Gap(6.dp)
+        }
+        Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
+            if (value.isEmpty()) T(hint, style, colors.ink3, maxLines = lines)
+            BasicTextField(
+                value, onChange, Modifier.fillMaxWidth(),
+                textStyle = style.copy(color = colors.ink), cursorBrush = SolidColor(colors.ink),
+                singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else 8,
+                keyboardOptions = if (onDone != null) keyboard.copy(imeAction = ImeAction.Send) else keyboard,
+                keyboardActions = KeyboardActions(onSend = { onDone?.invoke() }),
+            )
+        }
+        trailing?.invoke()
+    }
+}
+
+/** The message field with its send button, used on Home and in every thread. */
+@Composable
+fun AskBar(hint: String, modifier: Modifier = Modifier, onSend: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    fun send() {
+        val message = text.trim()
+        if (message.isNotEmpty()) {
+            text = ""
+            onSend(message)
+        }
+    }
+    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.Bottom) {
+        Field(text, { text = it }, hint, Modifier.weight(1f), onDone = ::send)
+        Gap(8.dp)
+        Box(
+            Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(colors.ink).clickable(role = Role.Button, onClickLabel = "Send", onClick = ::send),
+            Alignment.Center,
+        ) { Icon(Icons.send, "Send", Modifier.size(24.dp), colors.onInk) }
+    }
+}
+
+class Tab(val area: Area?, val label: String, val icon: ImageVector)
+
+val Tabs = listOf(
+    Tab(null, "Home", Icons.home),
+    Tab(Area.READ, "Read", Icons.read),
+    Tab(Area.TRAIN, "Train", Icons.train),
+    Tab(Area.JOBS, "Jobs", Icons.jobs),
+    Tab(Area.MAIN, "Chat", Icons.chat),
+)
+
+@Composable
+fun BottomNav(selected: Int, onSelect: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(colors.surface2)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
+        Row(Modifier.fillMaxWidth().height(72.dp)) {
+            Tabs.forEachIndexed { i, tab ->
+                val on = i == selected
+                val tone = tab.area?.takeIf { it != Area.MAIN }?.let { colors.tone(it) }
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab, onClick = { onSelect(i) }),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(Modifier.size(56.dp, 32.dp).clip(CircleShape).background(if (on) tone?.soft ?: colors.surface3 else Color.Transparent), Alignment.Center) {
+                        Icon(tab.icon, null, Modifier.size(24.dp), if (on) tone?.onSoft ?: colors.ink else colors.ink2)
+                    }
+                    Gap(4.dp)
+                    T(tab.label, if (on) Type.eyebrow.copy(letterSpacing = TextStyle.Default.letterSpacing) else Type.small.copy(fontSize = Type.eyebrow.fontSize), if (on) colors.ink else colors.ink2)
+                }
+            }
+        }
+    }
+}
+
+/** Screen heading with an optional back arrow and one action on the right. */
+@Composable
+fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp).padding(start = if (onBack != null) 8.dp else 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) {
+            IconBtn(Icons.back, "Back", onClick = onBack)
+            Gap(4.dp)
+        }
+        Column(Modifier.weight(1f)) {
+            T(title, Type.titleL, maxLines = 1)
+            if (subtitle != null) T(subtitle, Type.small, colors.ink3, maxLines = 1)
+        }
+        action?.invoke()
+    }
+}
+
+/** Text tabs with a count beside each and a rule under the chosen one. */
+@Composable
+fun CountTabs(labels: List<Pair<String, Int>>, selected: Int, tone: Tone, onSelect: (Int) -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            labels.forEachIndexed { i, (label, count) ->
+                val on = i == selected
+                Column(Modifier.weight(1f).clickable(role = Role.Tab) { onSelect(i) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(Modifier.height(46.dp), verticalAlignment = Alignment.CenterVertically) {
+                        T(label, if (on) Type.label else Type.body, if (on) colors.ink else colors.ink2)
+                        Gap(6.dp)
+                        Box(Modifier.clip(RoundedCornerShape(6.dp)).background(if (on) tone.soft else colors.surface2).padding(horizontal = 6.dp, vertical = 1.dp)) {
+                            T(count.toString(), Type.eyebrow.copy(letterSpacing = TextStyle.Default.letterSpacing), if (on) tone.onSoft else colors.ink3)
+                        }
+                    }
+                    Box(Modifier.width(72.dp).height(3.dp).clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(if (on) tone.main else Color.Transparent))
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
+    }
+}
+
+/** What a screen shows when there is nothing in it: what that means and the one thing to do. */
+@Composable
+fun Empty(area: Area, icon: ImageVector, title: String, text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+    val tone = colors.tone(area)
+    Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(tone.soft), Alignment.Center) { Icon(icon, null, Modifier.size(32.dp), tone.main) }
+        Gap(24.dp)
+        T(title, Type.headline, align = TextAlign.Center)
+        Gap(12.dp)
+        T(text, Type.bodyL, colors.ink2, align = TextAlign.Center)
+        if (action != null) {
+            Gap(20.dp)
+            action()
+        }
+    }
 }

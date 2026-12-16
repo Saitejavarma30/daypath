@@ -32,6 +32,7 @@ class RequestShapeTest {
         assertEquals("object", format["schema"]["type"].asText())
         assertFalse(format["schema"]["additionalProperties"].asBoolean())
         assertEquals(4, format["schema"]["required"].size())
+        assertTrue(format["schema"]["properties"]["cards"]["items"]["properties"].has("picture"))
         assertFalse(format["schema"]["properties"]["cards"]["items"]["additionalProperties"].asBoolean())
     }
 
@@ -49,6 +50,38 @@ class RequestShapeTest {
         assertEquals("object", tools[1]["input_schema"]["type"].asText())
         assertFalse(tools[1]["input_schema"]["additionalProperties"].asBoolean())
         assertEquals("array", tools[1]["input_schema"]["properties"]["jobs"]["type"].asText())
+    }
+
+    @Test
+    fun onlyTheMainChatCanHandOverAndEachThreadHasItsOwnTool() {
+        fun names(area: app.daypath.data.Area) = app.daypath.ai.Assistant.tools(area).map { it.name() }
+        assertEquals(listOf("update_profile", "hand_over"), names(app.daypath.data.Area.MAIN))
+        assertEquals(listOf("update_profile", "write_reading_set"), names(app.daypath.data.Area.READ))
+        assertEquals(listOf("update_profile", "plan_workout"), names(app.daypath.data.Area.TRAIN))
+        assertEquals(listOf("update_profile", "search_jobs"), names(app.daypath.data.Area.JOBS))
+        val params = MessageCreateParams.builder().model("claude-opus-5-5").maxTokens(100L).addUserMessage("x")
+            .apply { app.daypath.ai.Assistant.tools(app.daypath.data.Area.MAIN).forEach { addTool(it) } }.build()
+        val handOver = body(params)["tools"][1]
+        assertEquals(listOf("read", "train", "jobs"), handOver["input_schema"]["properties"]["area"]["enum"].map { it.asText() })
+        assertTrue(handOver["strict"].asBoolean())
+    }
+
+    @Test
+    fun theWorkoutPromptCarriesTheGoalTheMachinesAndThePhotoList() {
+        val prompt = Prompts.workout(AppState(), 1, "", 0L, File("src/main/assets/skills/gym.md").readText(), "cardio: Rowing_Stationary")
+        assertTrue(prompt.contains("VO2 max"))
+        assertTrue(prompt.contains("machines"))
+        assertTrue(prompt.contains("Rowing_Stationary"))
+        assertTrue(Schemas.workout.toString().contains("photo"))
+    }
+
+    @Test
+    fun aSubchatIsToldWhatWasSaidInTheMainChat() {
+        val main = listOf(app.daypath.data.ChatMessage(1, app.daypath.data.Area.MAIN, true, "my left knee hurts", null, 0))
+        val context = Prompts.chatContext(AppState(), 0L, app.daypath.data.Area.TRAIN, "skill text", main)
+        assertTrue(context.contains("They: my left knee hurts"))
+        assertTrue(context.contains("This is the Train thread"))
+        assertFalse(Prompts.chatContext(AppState(), 0L, app.daypath.data.Area.MAIN, "skill text", main).contains("left knee"))
     }
 
     @Test

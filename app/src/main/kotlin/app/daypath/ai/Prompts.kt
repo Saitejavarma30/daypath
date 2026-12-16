@@ -1,6 +1,8 @@
 package app.daypath.ai
 
 import app.daypath.data.AppState
+import app.daypath.data.Area
+import app.daypath.data.ChatMessage
 import app.daypath.data.JobStatus
 
 object Prompts {
@@ -33,7 +35,7 @@ object Prompts {
     }
 
     fun system(about: String, styleRules: String): String = buildString {
-        appendLine("You are the planning engine inside Daypath, a private app used by one person. You write their reading cards, plan their gym sessions, find job openings for them and answer their questions.")
+        appendLine("You are the assistant inside Daypath, a private app used by one person. You write their reading cards, plan their gym sessions, find job openings for them and answer whatever else they ask.")
         if (about.isNotBlank()) {
             appendLine()
             appendLine("What they have told you about themselves:")
@@ -84,7 +86,7 @@ object Prompts {
         append(skill)
     }
 
-    fun workout(s: AppState, number: Int, request: String, now: Long, skill: String): String = buildString {
+    fun workout(s: AppState, number: Int, request: String, now: Long, skill: String, catalogue: String = ""): String = buildString {
         val done = s.workouts.filter { it.finished }
         appendLine("Plan gym session number $number.")
         appendLine()
@@ -97,7 +99,7 @@ object Prompts {
         } else {
             appendLine("Recent sessions, oldest first, with what they logged:")
             done.takeLast(6).forEach { w ->
-                appendLine("Session ${w.number}: ${w.name} (${w.focus}). Effort ${w.effort} out of 5.${if (w.comment.isNotBlank()) " Their note: ${w.comment}" else ""}")
+                appendLine("Session ${w.number}: ${w.name} (${w.focus}), planned for ${w.minutes} min. Effort ${w.effort} out of 5.${if (w.comment.isNotBlank()) " Their note: ${w.comment}" else ""}")
                 w.exercises.forEach { e ->
                     val result = when {
                         !e.done -> "skipped"
@@ -116,7 +118,12 @@ object Prompts {
             appendLine("They asked for this in the next session: ${request.trim()}")
         }
         appendLine()
-        append(skill)
+        appendLine(skill)
+        if (catalogue.isNotEmpty()) {
+            appendLine()
+            appendLine("Exercises with photos, grouped by equipment and main muscle. Choose from these wherever one fits and put its id, exactly as written, in the photo field:")
+            append(catalogue)
+        }
     }
 
     fun jobSearch(s: AppState, skill: String): String = buildString {
@@ -149,49 +156,56 @@ object Prompts {
         append(skill)
     }
 
-    fun chatContext(s: AppState, now: Long, skill: String): String = buildString {
-        appendLine(skill)
+    /** What a chat thread is told before the conversation: its skill, what is saved about
+     *  the person, where each area stands, and for a subchat the recent main chat. */
+    fun chatContext(s: AppState, now: Long, area: Area, skills: String, mainChat: List<ChatMessage>): String = buildString {
+        appendLine(skills)
         appendLine()
-        appendLine("What is saved about them so far:")
+        appendLine("What is saved about them:")
         val p = s.profile
-        fun line(name: String, value: String) = appendLine("- $name: ${value.trim().ifEmpty { "(not known yet)" }}")
-        line("background", p.about)
-        line("subjects they study", p.readingTopics.replace("\n", "; "))
-        line("level", p.readingLevel)
-        line("gym goal", p.gymGoal)
-        line("gym equipment", p.gymEquipment)
-        line("injuries and limits", p.gymNotes)
+        fun line(name: String, value: String) = appendLine("- $name: ${value.trim().replace("\n", " / ").ifEmpty { "(nothing yet)" }}")
+        line("about", p.about)
+        line("reading subjects", p.readingTopics)
+        line("reading level", p.readingLevel)
+        line("training goal", p.gymGoal)
+        line("equipment", p.gymEquipment)
+        line("injuries, limits, numbers", p.gymNotes)
         line("job roles wanted", p.jobTitles)
         line("job locations", p.jobLocations)
         line("job requirements", p.jobNotes)
         appendLine()
         appendLine("Where things stand:")
         val set = s.reading.lastOrNull()
-        if (set != null) {
+        if (set == null) appendLine("Reading: no set written yet.") else {
             val status = if (set.finished) "finished" else "${set.unseen} of ${set.cards.size} cards unread"
-            appendLine("Reading: set ${set.number}, \"${set.title}\" on ${set.topic}, $status.")
-            if (!set.finished) set.cards.forEachIndexed { i, card -> appendLine("  Card ${i + 1}, ${card.title}: ${card.body}") }
-        } else {
-            appendLine("Reading: no set written yet.")
+            appendLine("Reading: set ${set.number}, \"${set.title}\" on ${set.topic}, $status. ${s.reading.count { it.finished }} sets finished in all.")
+            if (area == Area.READ) {
+                set.cards.forEachIndexed { i, card -> appendLine("  Card ${i + 1}, ${card.title}${if (card.unclear) " (marked unclear)" else ""}: ${card.body}") }
+                s.reading.dropLast(1).takeLast(12).forEach { appendLine("  Earlier: set ${it.number} [${it.topic}] ${it.title}") }
+            }
         }
         val workout = s.workouts.lastOrNull()
-        if (workout != null) {
-            appendLine("Gym: session ${workout.number}, ${workout.name}, ${if (workout.finished) "finished" else "not done yet"}.")
-            workout.exercises.forEach { appendLine("  ${it.name}: ${it.target}") }
-        } else {
-            appendLine("Gym: no session planned yet.")
+        if (workout == null) appendLine("Training: no session planned yet.") else {
+            appendLine("Training: session ${workout.number}, ${workout.name}, ${if (workout.finished) "finished" else "${workout.doneCount} of ${workout.exercises.size} done"}.")
+            if (area == Area.TRAIN) {
+                workout.exercises.forEach { appendLine("  ${it.name}: ${it.target}, rest ${it.rest}${if (it.actual.isNotBlank()) ", logged ${it.actual}" else ""}") }
+                s.workouts.filter { it.finished }.takeLast(5).forEach {
+                    appendLine("  Earlier: session ${it.number} ${it.name}, effort ${it.effort} of 5${if (it.comment.isNotBlank()) ", note: ${it.comment}" else ""}")
+                }
+            }
         }
         val new = s.jobs.count { it.status == JobStatus.NEW }
-        val applied = s.jobs.count { it.status == JobStatus.APPLIED }
-        appendLine("Jobs: $new new in the list, $applied applied.")
-        s.jobs.filter { it.status != JobStatus.HIDDEN }.take(12).forEach {
-            appendLine("  ${it.status.name.lowercase()}: ${it.title} at ${it.company}. ${it.fit}")
+        appendLine("Jobs: $new new, ${s.jobs.count { it.status == JobStatus.SAVED }} saved, ${s.jobs.count { it.status == JobStatus.APPLIED }} applied.")
+        if (area == Area.JOBS) s.jobs.filter { it.status != JobStatus.HIDDEN }.take(20).forEach {
+            appendLine("  ${it.status.name.lowercase()}: ${it.title} at ${it.company}, ${it.location}. ${it.fit}")
         }
-        val lastDone = maxOf(
-            s.reading.maxOfOrNull { it.finishedAt } ?: 0,
-            s.workouts.maxOfOrNull { it.finishedAt } ?: 0,
-        )
+        val lastDone = maxOf(s.reading.maxOfOrNull { it.finishedAt } ?: 0, s.workouts.maxOfOrNull { it.finishedAt } ?: 0)
         if (lastDone > 0) appendLine("Days since they last finished anything: ${Planner.daysBetween(lastDone, now)}.")
+        if (area != Area.MAIN && mainChat.isNotEmpty()) {
+            appendLine()
+            appendLine("This is the ${area.title} thread. Recent messages from the main chat, for context:")
+            mainChat.forEach { appendLine("${if (it.fromUser) "They" else "You"}: ${it.text.take(600)}") }
+        }
     }
 }
 
@@ -213,14 +227,15 @@ object Schemas {
         "topic" to str(),
         "title" to str(),
         "why" to str(),
-        "cards" to list(obj("title" to str(), "body" to str(), "takeaway" to str())),
+        "cards" to list(obj("title" to str(), "body" to str(), "takeaway" to str(), "picture" to str("Title of the English Wikipedia article whose lead image best shows this card's idea as a photograph or diagram. Empty string if no article fits."))),
     )
 
     val workout = obj(
         "name" to str(),
         "focus" to str(),
         "note" to str(),
-        "exercises" to list(obj("name" to str(), "target" to str(), "rest" to str(), "cue" to str())),
+        "minutes" to mapOf("type" to "integer", "description" to "Planned length of the whole session in minutes"),
+        "exercises" to list(obj("name" to str(), "target" to str(), "rest" to str(), "cue" to str(), "photo" to str("Id from the exercise list, or an empty string"))),
     )
 
     val jobList = obj(
@@ -257,4 +272,9 @@ object Schemas {
     )
 
     val nothing = obj()
+
+    val handOver = obj(
+        "area" to mapOf("type" to "string", "enum" to listOf("read", "train", "jobs")),
+        "note" to str("One short sentence telling them what will happen there"),
+    )
 }

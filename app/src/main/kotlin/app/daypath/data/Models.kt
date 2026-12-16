@@ -2,6 +2,8 @@ package app.daypath.data
 
 import kotlinx.serialization.Serializable
 
+/** Everything the app knows, as one value. The database holds it in tables; screens read it
+ *  from a StateFlow. Chat messages live beside it and are read per thread. */
 @Serializable
 data class AppState(
     val profile: Profile = Profile(),
@@ -15,40 +17,48 @@ data class AppState(
     val backgroundRefresh: Boolean = true,
 )
 
+/** What the assistant works from. The defaults are the owner's own starting point, so the
+ *  app is useful straight after a key is added. The assistant rewrites these fields when
+ *  told something new in chat; there is no form for them. */
 @Serializable
 data class Profile(
-    val about: String = "",
-    val readingTopics: String = "",
-    val readingLevel: String = "",
-    val gymGoal: String = "",
-    val gymEquipment: String = "",
+    val about: String = "Learns best from pictures: prefers photos and diagrams next to any explanation.",
+    val readingTopics: String = DEFAULT_READING,
+    val readingLevel: String = "AI: works with it day to day and wants depth and practical ways to build better things. Photography: learning the craft from the basics up.",
+    val gymGoal: String = DEFAULT_GYM_GOAL,
+    val gymEquipment: String = DEFAULT_GYM_EQUIPMENT,
     val gymNotes: String = "",
-    val jobTitles: String = "",
-    val jobLocations: String = "",
+    val jobTitles: String = "AI engineer, software engineer on AI products",
+    val jobLocations: String = "India, or remote",
     val jobNotes: String = "",
-    val jobSites: String = "linkedin.com\nindeed.com\nwellfound.com\nnaukri.com",
+    val jobSites: String = "linkedin.com\nwellfound.com\nnaukri.com\nindeed.com",
     val model: String = "claude-opus-5-5",
 ) {
-    val readingReady get() = readingTopics.isNotBlank()
-    val gymReady get() = gymGoal.isNotBlank()
-    val jobsReady get() = jobTitles.isNotBlank()
+    companion object {
+        const val DEFAULT_READING =
+            "AI - how models and agents work, how to evaluate them, and how to use them to build better products and make everyday things better. Four sets out of every five.\n" +
+                "Photography - light, exposure, composition, lenses, colour and editing. One set out of every five."
+        const val DEFAULT_GYM_GOAL =
+            "Raise VO2 max as far as it will go. It is low now and has not been measured. Build an aerobic base first, then add hard intervals. Keep some strength work for the whole body."
+        const val DEFAULT_GYM_EQUIPMENT =
+            "A full gym. Strong preference for machines: treadmill, rower, stationary and fan bike, stair climber, elliptical, pin-loaded and cable machines. Very little dumbbell work, and no barbell lifts unless asked for."
+    }
 }
 
-/** A set of short cards on one idea. Sets are numbered, never dated: the next one is
- *  written only after this one is finished, however long that takes. */
 @Serializable
 data class ReadingSet(
     val id: String,
     val number: Int,
     val topic: String,
     val title: String,
-    val why: String = "",
-    val cards: List<Card> = emptyList(),
-    val createdAt: Long = 0,
+    val why: String,
+    val cards: List<Card>,
+    val createdAt: Long,
     val finishedAt: Long = 0,
 ) {
-    val finished get() = finishedAt > 0
-    val unseen get() = cards.count { !it.seen }
+    val finished: Boolean get() = finishedAt > 0
+    val unseen: Int get() = cards.count { !it.seen }
+    val minutes: Int get() = (cards.sumOf { it.body.split(' ').size } / 160).coerceAtLeast(2)
 }
 
 @Serializable
@@ -56,10 +66,14 @@ data class Card(
     val id: String,
     val title: String,
     val body: String,
-    val takeaway: String = "",
+    val takeaway: String,
     val seen: Boolean = false,
     val kept: Boolean = false,
     val unclear: Boolean = false,
+    /** Address of a freely licensed picture, or empty. */
+    val image: String = "",
+    /** Name of the Wikipedia article the picture comes from. */
+    val imageCredit: String = "",
 )
 
 @Serializable
@@ -67,27 +81,34 @@ data class Workout(
     val id: String,
     val number: Int,
     val name: String,
-    val focus: String = "",
-    val note: String = "",
-    val exercises: List<Exercise> = emptyList(),
-    val createdAt: Long = 0,
+    val focus: String,
+    val note: String,
+    val exercises: List<Exercise>,
+    val createdAt: Long,
     val finishedAt: Long = 0,
+    /** 1 easy .. 5 could not do more. 0 means not rated. */
     val effort: Int = 0,
     val comment: String = "",
+    val minutes: Int = 0,
 ) {
-    val finished get() = finishedAt > 0
+    val finished: Boolean get() = finishedAt > 0
+    val doneCount: Int get() = exercises.count { it.done }
 }
 
 @Serializable
 data class Exercise(
     val name: String,
     val target: String,
-    val rest: String = "",
-    val cue: String = "",
+    val rest: String,
+    val cue: String,
     val done: Boolean = false,
+    /** What was really done, when it differs from the target. */
     val actual: String = "",
+    /** Id in the bundled exercise catalogue, used to show photos. Empty when none fits. */
+    val photo: String = "",
 )
 
+@Serializable
 enum class JobStatus { NEW, SAVED, APPLIED, HIDDEN }
 
 @Serializable
@@ -95,16 +116,16 @@ data class Job(
     val id: String,
     val title: String,
     val company: String,
-    val location: String = "",
+    val location: String,
     val url: String,
-    val source: String = "",
-    val fit: String = "",
-    val posted: String = "",
-    val foundAt: Long = 0,
+    val source: String,
+    val fit: String,
+    val posted: String,
+    val foundAt: Long,
     val status: JobStatus = JobStatus.NEW,
 )
 
-/** One API key. The secret itself lives in [Secrets], keyed by [id]. Order in the list is priority. */
+/** One API key. The secret itself is kept apart, encrypted; this is the bookkeeping. */
 @Serializable
 data class KeySlot(
     val id: String,
@@ -118,3 +139,26 @@ data class KeySlot(
 
 @Serializable
 data class Spend(val at: Long, val task: String, val keyLabel: String, val model: String, val usd: Double)
+
+/** The main chat and one subchat per area. A subchat sees the main chat's recent messages,
+ *  so a question that moves there keeps its context. */
+enum class Area(val id: String, val title: String) {
+    MAIN("main", "Daypath"),
+    READ("read", "Read"),
+    TRAIN("train", "Train"),
+    JOBS("jobs", "Jobs");
+
+    companion object {
+        fun of(id: String): Area = entries.firstOrNull { it.id == id } ?: MAIN
+    }
+}
+
+data class ChatMessage(
+    val id: Long,
+    val area: Area,
+    val fromUser: Boolean,
+    val text: String,
+    /** Area this message points to, shown as a button. Null for none. */
+    val link: Area?,
+    val at: Long,
+)

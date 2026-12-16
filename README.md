@@ -1,16 +1,26 @@
 # Daypath
 
-A private Android app for one person. It does three things, each planned by Claude from
-what you actually did last time:
+A private Android app for one person. Claude plans three things, each from what you
+did last time, and answers anything else you ask.
 
 | Tab | What you get |
 |---|---|
-| Read | Short idea cards on the subjects you study, five to seven to a set |
-| Train | The next gym session, with loads set from the numbers you logged |
-| Jobs | Openings found by searching the portals you list, twice a day |
-| Ask | Answers to questions about any of the above |
+| Home | What is next in each area, and whether it is ready, being worked on or failed |
+| Read | Sets of short idea cards with a picture on each. Mostly AI, some photography |
+| Train | The next gym session, built on machines and aimed at raising VO2 max, with photos of each movement |
+| Jobs | Openings found by searching the job portals, twice a day |
+| Chat | A main chat for any question, and a thread each for Read, Train and Jobs |
 
 A home screen widget shows what is next in reading, training and jobs.
+
+## Chat does the settings
+
+There are no forms. The app starts with defaults (AI and photography for reading, a
+machine-based VO2 max plan for training, AI engineering roles for jobs) and the chat
+changes them: "my left knee hurts", "more on agents", "add remote roles". A message about
+reading, training or jobs in the main chat is handed to that area's thread, which sees the
+main chat and can rewrite the plan. What the app currently works from is listed at the
+bottom of Settings.
 
 ## It works in sequence, not by date
 
@@ -27,10 +37,9 @@ named `latest`.
 
 1. On the phone, open the repository's Releases page and download `daypath.apk`.
 2. Open the file and allow installation from the browser when Android asks.
-3. Open the app, go to Settings, and add at least one Claude API key
-   (create keys at https://platform.claude.com).
-4. Fill in your subjects, gym goal and the roles you want.
-5. Long-press the home screen, choose Widgets, and add Daypath.
+3. Open the app and paste a Claude API key (create keys at https://platform.claude.com).
+   The first reading set, gym session and job search start by themselves.
+4. Long-press the home screen, choose Widgets, and add Daypath.
 
 ### Keeping your data across updates
 
@@ -64,8 +73,14 @@ In the repository's Settings, under Secrets and variables, Actions, add `KEYSTOR
 - Keys are encrypted with the Android Keystore, kept out of backups, and sent only to the
   Claude API. There is no server; the app talks to the API directly from the phone.
 
-The default model is Claude Opus 5.5. Settings also offers Sonnet 5.5, Haiku 5.5 and
-Fable 5.2.
+The model is Claude Opus 5.5.
+
+## Where things are kept
+
+Everything is on the phone, in one SQLite file, `daypath.db`: reading sets and cards,
+sessions and exercises, jobs, chat messages, spend, and what the assistant knows about you.
+API keys are kept apart, encrypted. Pictures are loaded from Wikipedia (reading cards) and
+from the public-domain Free Exercise DB (exercise photos) and cached on the phone.
 
 ## Build it yourself
 
@@ -81,9 +96,11 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 | Path | What is there |
 |---|---|
-| `app/src/main/kotlin/app/daypath/ai` | Claude client, key failover, prompts, planners |
-| `app/src/main/kotlin/app/daypath/data` | State model, JSON store, encrypted key storage |
-| `app/src/main/kotlin/app/daypath/ui` | Compose screens |
+| `app/src/main/kotlin/app/daypath/ai` | Claude client, key failover, prompts, planners, the chat assistant |
+| `app/src/main/kotlin/app/daypath/data` | State model, SQLite database, picture sources, encrypted key storage |
+| `app/src/main/kotlin/app/daypath/ui` | Theme, icons and Compose screens |
+| `app/src/main/assets/skills` | The instructions each part of the assistant works from |
+| `app/src/main/assets/exercises.tsv` | Exercises that have photos, for the coach to pick from |
 | `app/src/main/kotlin/app/daypath/widget` | Home screen widget |
 | `app/src/main/kotlin/app/daypath/work` | Twice-daily background refresh |
 | `app/src/main/assets/style_rules.txt` | Writing rules sent to Claude and used by the checker |

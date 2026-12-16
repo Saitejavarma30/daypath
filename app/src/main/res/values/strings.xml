@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Daypath</string>
-    <string name="tab_read">Read</string>
-    <string name="tab_train">Train</string>
-    <string name="tab_jobs">Jobs</string>
+    <string name="widget_heading">Up next</string>
+    <string name="widget_ask">Ask Daypath</string>
     <string name="widget_description">What is next in reading, training and jobs</string>
 </resources>

@@ -7,7 +7,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +39,7 @@ private val ProfileSaver = Saver<Profile, String>(
     save = { Json.encodeToString(Profile.serializer(), it) },
     restore = { Json.decodeFromString(Profile.serializer(), it) },
 )
-private val plainKeys = KeyboardOptions(keyboardType = KeyboardType.Password)
+private val plainKeys = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false)
 
 @Composable
 fun SettingsScreen(state: AppState, actions: Actions, onClose: () -> Unit) {
@@ -54,7 +58,7 @@ fun SettingsScreen(state: AppState, actions: Actions, onClose: () -> Unit) {
         Rule()
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(screenPadding)) {
             Section("Claude API keys")
-            Muted("Keys are tried from the top. When one reaches its monthly limit or the API turns it down, the next one takes over. They are stored encrypted on this phone only.")
+            Muted("Keys are tried from the top. When one reaches its monthly limit or the API turns it down, the next one takes over. They are stored encrypted on this phone only and shown here in full.")
             Gap(10)
             state.keys.forEachIndexed { i, key -> KeyRow(key, first = i == 0, actions) }
             AddKey(actions, suggestedLimit = 200.0)
@@ -157,7 +161,19 @@ private fun KeyRow(key: KeySlot, first: Boolean, actions: Actions) {
     val now = System.currentTimeMillis()
     val blocked = key.blockedUntil > now
     Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        var editing by rememberSaveable(key.id) { mutableStateOf(false) }
+        var stored by remember(key.id) { mutableStateOf(actions.keyText(key.id)) }
+        var draft by rememberSaveable(key.id) { mutableStateOf("") }
         Text(key.label, style = MaterialTheme.typography.titleMedium)
+        Gap(2)
+        SelectionContainer {
+            Text(
+                stored.ifEmpty { "Key could not be read. Enter it again." },
+                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+        Gap(2)
         Muted(
             buildString {
                 append("${usd(key.spentUsd)} of ${usd(key.limitUsd)} this month")
@@ -165,7 +181,21 @@ private fun KeyRow(key: KeySlot, first: Boolean, actions: Actions) {
                 else if (key.spentUsd >= key.limitUsd) append(". Limit reached")
             },
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (editing) {
+            Gap(6)
+            Field(draft, { draft = it }, "Replacement key", keyboard = plainKeys)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                PlainButton("Save key", enabled = draft.trim().length > 20) {
+                    actions.replaceKey(key.id, draft)
+                    stored = draft.trim()
+                    draft = ""
+                    editing = false
+                }
+                PlainButton("Cancel") { editing = false }
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!editing) PlainButton("Change key") { editing = true }
             if (!first) PlainButton("Move up") { actions.moveKeyUp(key.id) }
             if (blocked) PlainButton("Try again") { actions.unblockKey(key.id) }
             PlainButton("Raise limit by 50") { actions.setKeyLimit(key.id, key.limitUsd + 50) }

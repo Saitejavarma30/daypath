@@ -60,6 +60,7 @@ In the repository's Settings, under Secrets and variables, Actions, add `KEYSTOR
 - A total monthly limit (600 USD by default) stops all requests when reached.
 - Spend figures are estimates from list prices and token counts. The Claude Console has
   the actual bill, and a hard spend limit set there is the real backstop.
+- Settings shows each saved key in full and lets you replace it.
 - Keys are encrypted with the Android Keystore, kept out of backups, and sent only to the
   Claude API. There is no server; the app talks to the API directly from the phone.
 

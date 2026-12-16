@@ -101,6 +101,14 @@ class Actions(private val app: App) {
         }
     }
 
+    /** The stored key in full. Shown in Settings because this phone has one user. */
+    fun keyText(id: String): String = app.secrets.get(id) ?: ""
+
+    fun replaceKey(id: String, secret: String) {
+        app.secrets.put(id, secret)
+        unblockKey(id)
+    }
+
     fun removeKey(id: String) {
         app.secrets.remove(id)
         store.update { s -> s.copy(keys = s.keys.filterNot { it.id == id }) }

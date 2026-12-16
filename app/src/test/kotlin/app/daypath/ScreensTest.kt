@@ -60,17 +60,17 @@ class ScreensTest {
                     ),
                 ),
                 jobs = if (!withWork) emptyList() else listOf(
-                    Job("j1", "Senior Software Engineer, Search & Ranking", "Fernway Commerce", "Bengaluru · Hybrid", "https://example.invalid/1", "LinkedIn", "Rerankers and retrieval evals for product search: what you build now.", "2 days ago", 3), // tells-ok: sample job titles
-                    Job("j2", "Staff Engineer, AI Agents", "Kestrel Labs", "Remote · India", "https://example.invalid/2", "Wellfound", "Contract, 50 to 80 USD an hour. Agent tooling; they want someone who ships evals.", "2 days ago", 2, JobStatus.APPLIED, interviewed = true), // tells-ok: sample job titles
-                    Job("j3", "Senior Full-Stack Engineer, LLM Platform", "Tessellate", "Bengaluru", "https://example.invalid/3", "Naukri", "TypeScript and Python platform work across backend and frontend.", "1 week ago", 1), // tells-ok: sample job titles
+                    Job("j1", "Senior Software Engineer, Search & Ranking", "Fernway Commerce", "Remote · United States", "https://example.invalid/1", "micro1", "Contract, 60 USD an hour. Rerankers and retrieval evals for product search: what you build now.", "2 days ago", 3), // tells-ok: sample job titles
+                    Job("j2", "Staff Engineer, AI Agents", "Kestrel Labs", "Remote · United States", "https://example.invalid/2", "Wellfound", "Contract, 50 to 80 USD an hour. Agent tooling; they want someone who ships evals.", "2 days ago", 2, JobStatus.APPLIED, interviewed = true), // tells-ok: sample job titles
+                    Job("j3", "Senior Full-Stack Engineer, LLM Platform", "Tessellate", "Remote · United States", "https://example.invalid/3", "Wellfound", "Six-month contract. TypeScript and Python platform work across backend and frontend.", "3 days ago", 1), // tells-ok: sample job titles
                 ),
                 lastJobSearchAt = if (withWork) 5 else 0,
                 todos = if (!withWork) emptyList() else listOf(
                     Todo("t1", "To do", "Call the bank about the card", 1), Todo("t2", "To do", "Renew passport", 2),
                     Todo("t3", "Shopping", "Milk", 3), Todo("t4", "To do", "Book the dentist", 4, 9),
                 ),
-                places = if (!withWork) emptyList() else listOf(Place("keys", "Keys", "Top drawer of the desk", System.currentTimeMillis()), Place("passport", "Passport", "Blue folder, second shelf", 1)),
-                logs = if (!withWork) emptyList() else listOf(LogEntry("l1", "Water", "2 glasses", "", System.currentTimeMillis()), LogEntry("l2", "Water", "1 glass", "", 5), LogEntry("l3", "Weight", "72.4 kg", "after the gym", 5)),
+                places = if (!withWork) emptyList() else listOf(Place("keys", "Keys", "Top drawer of the desk", System.currentTimeMillis()), Place("passport", "Passport", "Blue folder, second shelf", System.currentTimeMillis() - 6 * 86_400_000L)),
+                logs = if (!withWork) emptyList() else listOf(LogEntry("l1", "Water", "2 glasses", "", System.currentTimeMillis()), LogEntry("l2", "Water", "1 glass", "", System.currentTimeMillis() - 86_400_000L), LogEntry("l3", "Weight", "72.4 kg", "after the gym", System.currentTimeMillis() - 2 * 86_400_000L)),
             )
         }
         if (app.store.messages(Area.MAIN).isEmpty() && withWork) {

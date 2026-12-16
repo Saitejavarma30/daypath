@@ -19,6 +19,17 @@ recognition.
 
 A home screen widget shows what is next in reading, training and jobs.
 
+## What it looks like
+
+<table>
+<tr><td width="25%" valign="top"><img src="docs/screens/home.png" alt="Home screen with a Read, Train and Jobs card"><br><b>Home</b><br>What is next in each area. To do, Tracker and Settings open from the top.</td><td width="25%" valign="top"><img src="docs/screens/read.png" alt="A shelf of reading sets with To read, Saved and Finished tabs"><br><b>Read shelf</b><br>Sets to pick from. Bookmark one to keep it; finished sets move to their own tab.</td><td width="25%" valign="top"><img src="docs/screens/set.png" alt="The opening page of one reading set"><br><b>A set</b><br>What the set covers and its cards, before you start.</td><td width="25%" valign="top"><img src="docs/screens/reader.png" alt="One idea card with a picture, a title and a short text"><br><b>A card</b><br>One idea at a time. Keep it, or mark it unclear to see it again.</td></tr>
+<tr><td width="25%" valign="top"><img src="docs/screens/train.png" alt="A gym session with photos of the current exercise"><br><b>Train</b><br>The next session, one exercise at a time, with start and finish photos.</td><td width="25%" valign="top"><img src="docs/screens/jobs.png" alt="Two job openings with open, save, applied and delete buttons"><br><b>Jobs</b><br>Recent contract openings. Save, mark applied, or delete.</td><td width="25%" valign="top"><img src="docs/screens/chats.png" alt="A list of four chats: main, Read, Train and Jobs"><br><b>Chat</b><br>A main chat for anything and a thread for each area.</td><td width="25%" valign="top"><img src="docs/screens/thread.png" alt="A chat where a gym question is handed to the Train thread"><br><b>A thread</b><br>A gym question in the main chat is handed to Train.</td></tr>
+<tr><td width="25%" valign="top"><img src="docs/screens/todos.png" alt="Two to-do lists with open and done items"><br><b>To do</b><br>Named lists. Add by typing, speaking or asking in chat.</td><td width="25%" valign="top"><img src="docs/screens/tracker.png" alt="Where things are kept, and logs for water and weight"><br><b>Tracker</b><br>Where you put things, and simple logs.</td><td width="25%" valign="top"><img src="docs/screens/home-dark.png" alt="The Home screen in the dark theme"><br><b>Dark theme</b><br>Follows the phone, or set it in Settings.</td></tr>
+</table>
+
+The pictures come from the app's screenshot tests with sample data, so they are redrawn
+whenever a screen changes. Grey boxes are card pictures, which the tests do not download.
+
 ## Chat does the settings
 
 There are no forms. The app starts with defaults (AI and photography for reading, a

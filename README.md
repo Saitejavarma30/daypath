@@ -6,9 +6,9 @@ did last time, and answers anything else you ask.
 | Tab | What you get |
 |---|---|
 | Home | What is next in each area, and whether it is ready, being worked on or failed |
-| Read | Sets of short idea cards with a picture on each. Mostly AI, some photography |
+| Read | A shelf of ten sets of short idea cards to pick from, with a picture on each card. Mostly AI, some photography. New sets are written once four are finished |
 | Train | The next gym session, built on machines and aimed at raising VO2 max, with photos of each movement |
-| Jobs | Openings found by searching the job portals, twice a day |
+| Jobs | US contract openings posted in the last 3 days, micro1 first, with applied and interview marks |
 | Chat | A main chat for any question, and a thread each for Read, Train and Jobs |
 
 A home screen widget shows what is next in reading, training and jobs.
@@ -16,7 +16,7 @@ A home screen widget shows what is next in reading, training and jobs.
 ## Chat does the settings
 
 There are no forms. The app starts with defaults (AI and photography for reading, a
-machine-based VO2 max plan for training, AI engineering roles for jobs) and the chat
+machine-based VO2 max plan for training, remote contract AI engineering work for US companies) and the chat
 changes them: "my left knee hurts", "more on agents", "add remote roles". A message about
 reading, training or jobs in the main chat is handed to that area's thread, which sees the
 main chat and can rewrite the plan. What the app currently works from is listed at the
@@ -24,11 +24,11 @@ bottom of Settings.
 
 ## It works in sequence, not by date
 
-Nothing is scheduled to a calendar. Reading set 5 is written when you finish set 4; gym
+Nothing is scheduled to a calendar. The reading shelf stays as it is until four of its
+ten sets are finished, however many days that takes; then it is filled back up. Gym
 session 12 is planned when you finish session 11. If you are away for two days or two
-weeks, you come back to the same unfinished item. The planner is told how long the gap
-was, so it opens the next set with a short reminder and eases gym loads after a long
-break, but it never skips ahead.
+weeks, you come back to the same shelf and the same session. The coach is told how long
+the gap was and eases the load after a long break, but it never skips ahead.
 
 ## Install
 

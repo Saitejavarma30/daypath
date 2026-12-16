@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import app.daypath.Route
 import app.daypath.Tasks
 import app.daypath.View
+import app.daypath.data.AppState
 import app.daypath.data.Area
 import app.daypath.data.JobStatus
 import app.daypath.data.Pictures
@@ -90,21 +91,21 @@ private fun WorkingOrFailed(v: View, area: Area, task: String, working: String, 
 }
 
 @Composable
-private fun ReadBlock(v: View) = Block(padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
-    val set = v.s.reading.firstOrNull { !it.finished }
-    val number = (v.s.reading.maxOfOrNull { it.number } ?: 0) + 1
-    if (WorkingOrFailed(v, Area.READ, Tasks.READING, "Writing set $number", "Couldn't write set $number", set != null) { v.act.writeNextSet() }) return@Block
-    if (set == null) {
+private fun ReadBlock(v: View) = Block {
+    val shelf = v.s.shelf
+    if (WorkingOrFailed(v, Area.READ, Tasks.READING, "Writing your reading sets", "Couldn't write your sets", shelf.isNotEmpty()) { v.act.fillShelf() }) return@Block
+    if (shelf.isEmpty()) {
         BlockHead(Area.READ, Status.NOTHING)
-        T("No set waiting", Type.title)
+        T("Nothing on the shelf", Type.title)
         Gap(12.dp)
-        Filled("Write set $number", colors.read.main, { v.act.writeNextSet() })
+        Filled("Write ${AppState.SHELF_SIZE} sets", colors.read.main, { v.act.fillShelf() })
         return@Block
     }
-    BlockHead(Area.READ, Status.READY)
+    val set = shelf.firstOrNull { it.started } ?: shelf.first()
+    BlockHead(Area.READ, if (v.running[Tasks.READING] != null) Status.WORKING else Status.READY)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            T("Set ${set.number} · ${set.topic} · ${set.cards.size} cards", Type.small, colors.ink3, maxLines = 1)
+            T("${shelf.size} sets to pick from · ${set.topic}", Type.small, colors.ink3, maxLines = 1)
             Gap(2.dp)
             T(set.title, Type.headline.copy(fontSize = Type.listSerif.fontSize * 1.2f, lineHeight = Type.listSerif.lineHeight * 1.15f), maxLines = 3)
         }
@@ -116,10 +117,9 @@ private fun ReadBlock(v: View) = Block(padding = androidx.compose.foundation.lay
     }
     Gap(12.dp)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        val started = set.cards.any { it.seen }
-        Filled(if (started) "Continue set" else "Start set", colors.read.main, { v.nav.tab(1); v.nav.go(Route.Reader(set.id)) })
+        Filled(if (set.started) "Continue set" else "Start this set", colors.read.main, { v.nav.tab(1); v.nav.go(Route.Reader(set.id)) })
         Gap(8.dp)
-        Plain("Preview", colors.read.main, { v.nav.tab(1) })
+        Plain("See all ${shelf.size}", colors.read.main, { v.nav.tab(1) })
     }
 }
 
@@ -162,7 +162,7 @@ private fun JobsBlock(v: View) = Block {
         BlockHead(Area.JOBS, Status.NOTHING)
         T(if (v.s.lastJobSearchAt == 0L) "No openings yet" else "Nothing new since the last search", Type.title)
         Gap(4.dp)
-        T("Searching for: ${v.s.profile.jobTitles}, ${v.s.profile.jobLocations}. Tell the chat to change it.", Type.small, colors.ink2)
+        T("Looking for ${v.s.profile.jobTitles}. ${v.s.profile.jobLocations}. Tell the chat to change it.", Type.small, colors.ink2)
         Gap(12.dp)
         Filled("Search now", colors.jobs.main, { v.act.searchJobs() }, icon = Icons.search)
         return@Block

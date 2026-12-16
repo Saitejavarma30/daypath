@@ -24,7 +24,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         try {
             val sinceSearch = System.currentTimeMillis() - state.lastJobSearchAt
             if (sinceSearch > TimeUnit.HOURS.toMillis(10)) app.planner.searchJobs()
-            if (state.reading.none { !it.finished }) app.planner.writeNextReadingSet()
+            if (state.shelfNeedsRefill) app.planner.fillShelf()
             if (state.workouts.none { !it.finished }) app.planner.planNextWorkout()
         } catch (e: AssistantError) {
             // Out of budget, offline or declined: leave it for the next run or for the user.

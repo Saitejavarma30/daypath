@@ -22,6 +22,8 @@ import com.fasterxml.jackson.databind.JsonNode
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -56,18 +58,67 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
     @Serializable
     private data class CardDraft(val title: String, val body: String, val takeaway: String, val picture: String = "")
 
-    suspend fun writeNextReadingSet(request: String = "", replaceUnfinished: Boolean = false, onStep: (String) -> Unit = {}): ReadingSet {
-        if (replaceUnfinished) store.update { st -> st.copy(reading = st.reading.filter { it.finished }) }
-        val s = state
-        s.reading.firstOrNull { !it.finished }?.let { return it }
-        val number = (s.reading.maxOfOrNull { it.number } ?: 0) + 1
+    @Serializable
+    private data class ShelfPlan(val sets: List<Planned> = emptyList())
+
+    @Serializable
+    private data class Planned(val topic: String, val title: String, val why: String)
+
+    /** Fills the shelf back up to its full size. Sets are planned together, so the batch
+     *  covers different ideas in the right proportion, then written three at a time. Each
+     *  one appears on the shelf as soon as it is done. Returns how many were written. */
+    suspend fun fillShelf(request: String = "", onStep: (String) -> Unit = {}): Int {
+        val need = AppState.SHELF_SIZE - state.shelf.size
+        if (need <= 0) return 0
+        onStep("Choosing $need sets for your shelf")
+        val planParams = base()
+            .outputConfig(Requests.jsonFormat(Schemas.shelfPlan))
+            .addUserMessage(Prompts.shelfPlan(state, need, request, skill("reading")))
+            .build()
+        val plan = json.decodeFromString<ShelfPlan>(jsonText(claude.send("reading", planParams))).sets.take(need)
+        if (plan.isEmpty()) throw AssistantError("No sets were planned. Try again.")
+        val first = (state.reading.maxOfOrNull { it.number } ?: 0) + 1
+        var written = 0
+        var failure: AssistantError? = null
+        val gate = Semaphore(3)
+        onStep("Writing set 1 of ${plan.size}")
+        coroutineScope {
+            plan.mapIndexed { i, planned ->
+                async {
+                    gate.withPermit {
+                        try {
+                            if (failure == null) writeSet(first + i, request, "[${planned.topic}] ${planned.title} - ${planned.why}")
+                            written++
+                            if (written < plan.size) onStep("Writing set ${written + 1} of ${plan.size}")
+                        } catch (e: AssistantError) {
+                            failure = e
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        failure?.let { throw AssistantError("${written} of ${plan.size} sets were written, then: ${it.message}") }
+        return written
+    }
+
+    /** Writes one more set and adds it to the shelf. With [replaceUnfinished] the unread,
+     *  unsaved sets are cleared first and a fresh shelf is written. */
+    suspend fun writeReadingSet(request: String = "", replaceUnfinished: Boolean = false, onStep: (String) -> Unit = {}): ReadingSet {
+        if (replaceUnfinished) {
+            store.update { st -> st.copy(reading = st.reading.filter { it.finished || it.saved || it.started }) }
+            fillShelf(request, onStep)
+            return state.reading.last()
+        }
+        onStep("Writing a set for your shelf")
+        return writeSet((state.reading.maxOfOrNull { it.number } ?: 0) + 1, request, "")
+    }
+
+    private suspend fun writeSet(number: Int, request: String, planned: String): ReadingSet {
         val params = base()
             .outputConfig(Requests.jsonFormat(Schemas.readingSet))
-            .addUserMessage(Prompts.readingSet(s, number, request, System.currentTimeMillis(), skill("reading")))
+            .addUserMessage(Prompts.readingSet(state, number, request, System.currentTimeMillis(), skill("reading"), planned))
             .build()
-        onStep("Writing the cards for set $number")
         val draft = json.decodeFromString<SetDraft>(jsonText(claude.send("reading", params)))
-        onStep("Finding a picture for each card")
         val pictures = coroutineScope { draft.cards.map { async { Pictures.wikipedia(it.picture) } }.awaitAll() }
         val set = ReadingSet(
             id = UUID.randomUUID().toString(),
@@ -80,7 +131,7 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
             },
             createdAt = System.currentTimeMillis(),
         )
-        store.update { st -> if (st.reading.any { !it.finished }) st else st.copy(reading = st.reading + set) }
+        store.update { st -> st.copy(reading = (st.reading + set).sortedBy { it.number }) }
         return set
     }
 
@@ -162,7 +213,7 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
                 .map { Job(jobId(it.url), it.title, it.company, it.location, it.url, it.source, it.fit, it.posted, now) }
                 .filter { known.add(it.id) }
             added = fresh.size
-            st.copy(jobs = trimJobs(fresh + st.jobs), lastJobSearchAt = now)
+            st.copy(jobs = trimJobs(dropOldJobs(fresh + st.jobs, now)), lastJobSearchAt = now)
         }
         return added
     }
@@ -194,6 +245,14 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
                 .sortedByDescending { it.foundAt }
                 .take((MAX_JOBS - keep.size).coerceAtLeast(0))
             return (keep + rest).sortedByDescending { it.foundAt }
+        }
+
+        private const val KEEP_UNAPPLIED_DAYS = 15L
+
+        /** Openings found more than 15 days ago go, unless they were applied to or saved. */
+        fun dropOldJobs(jobs: List<Job>, now: Long): List<Job> {
+            val cutoff = now - TimeUnit.DAYS.toMillis(KEEP_UNAPPLIED_DAYS)
+            return jobs.filter { it.foundAt >= cutoff || it.status == JobStatus.APPLIED || it.status == JobStatus.SAVED }
         }
 
         fun daysBetween(from: Long, to: Long): Long =

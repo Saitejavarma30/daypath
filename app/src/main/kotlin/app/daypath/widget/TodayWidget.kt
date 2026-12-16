@@ -40,13 +40,14 @@ class TodayWidget : AppWidgetProvider() {
                 val open = "Open the app to add a key"
                 return listOf(Line("Reading", open), Line("Training", open), Line("Jobs", open))
             }
-            val set = state.reading.firstOrNull { !it.finished }
-            val nextSet = (state.reading.maxOfOrNull { it.number } ?: 0) + 1
+            val shelf = state.shelf
+            val open = shelf.firstOrNull { it.started }
             val read = when {
-                set != null -> Line("Set ${set.number} · ${set.title}", if (set.unseen == set.cards.size) "${set.cards.size} cards · about ${set.minutes} min" else "${set.unseen} of ${set.cards.size} cards left")
-                Tasks.READING in working -> Line("Writing set $nextSet", "A minute or two")
-                Tasks.READING in failed -> Line("Couldn't write set $nextSet", "Tap to see why")
-                else -> Line("No set waiting", "Tap to write the next one")
+                open != null -> Line(open.title, "${open.unseen} of ${open.cards.size} cards left · ${shelf.size} sets on the shelf")
+                shelf.isNotEmpty() -> Line(if (shelf.size == 1) "1 set to read" else "${shelf.size} sets to read", shelf.first().title)
+                Tasks.READING in working -> Line("Writing your reading sets", "A few minutes")
+                Tasks.READING in failed -> Line("Couldn't write your sets", "Tap to see why")
+                else -> Line("Nothing to read yet", "Tap to write the sets")
             }
             val w = state.workouts.firstOrNull { !it.finished }
             val nextSession = (state.workouts.maxOfOrNull { it.number } ?: 0) + 1

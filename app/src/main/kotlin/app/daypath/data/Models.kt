@@ -15,7 +15,20 @@ data class AppState(
     val totalLimitUsd: Double = 600.0,
     val spendLog: List<Spend> = emptyList(),
     val backgroundRefresh: Boolean = true,
-)
+    /** "system", "light" or "dark". */
+    val theme: String = "system",
+) {
+    /** Sets not finished yet: the shelf to pick from. */
+    val shelf: List<ReadingSet> get() = reading.filter { !it.finished }
+
+    /** New sets are written only once this many of the last batch are finished. */
+    val shelfNeedsRefill: Boolean get() = shelf.size <= SHELF_SIZE - REFILL_AFTER
+
+    companion object {
+        const val SHELF_SIZE = 10
+        const val REFILL_AFTER = 4
+    }
+}
 
 /** What the assistant works from. The defaults are the owner's own starting point, so the
  *  app is useful straight after a key is added. The assistant rewrites these fields when
@@ -29,12 +42,15 @@ data class Profile(
     val gymEquipment: String = DEFAULT_GYM_EQUIPMENT,
     val gymNotes: String = "",
     val jobTitles: String = "AI engineer, software engineer on AI products",
-    val jobLocations: String = "India, or remote",
-    val jobNotes: String = "",
-    val jobSites: String = "linkedin.com\nwellfound.com\nnaukri.com\nindeed.com",
+    val jobLocations: String = DEFAULT_JOB_LOCATIONS,
+    val jobNotes: String = DEFAULT_JOB_NOTES,
+    val jobSites: String = DEFAULT_JOB_SITES,
     val model: String = "claude-opus-5-5",
 ) {
     companion object {
+        const val DEFAULT_JOB_LOCATIONS = "Remote, for companies in the United States"
+        const val DEFAULT_JOB_NOTES = "Contract work only: contractor, freelance or hourly roles paid by US companies. No permanent or full-time employee positions."
+        const val DEFAULT_JOB_SITES = "jobs.micro1.ai\nmercor.com\nturing.com\nwellfound.com\nlinkedin.com\nweworkremotely.com"
         const val DEFAULT_READING =
             "AI - how models and agents work, how to evaluate them, and how to use them to build better products and make everyday things better. Four sets out of every five.\n" +
                 "Photography - light, exposure, composition, lenses, colour and editing. One set out of every five."
@@ -55,8 +71,11 @@ data class ReadingSet(
     val cards: List<Card>,
     val createdAt: Long,
     val finishedAt: Long = 0,
+    /** Kept as a whole by the owner. A saved set is never cleared from the shelf. */
+    val saved: Boolean = false,
 ) {
     val finished: Boolean get() = finishedAt > 0
+    val started: Boolean get() = cards.any { it.seen }
     val unseen: Int get() = cards.count { !it.seen }
     val minutes: Int get() = (cards.sumOf { it.body.split(' ').size } / 160).coerceAtLeast(2)
 }
@@ -123,6 +142,8 @@ data class Job(
     val posted: String,
     val foundAt: Long,
     val status: JobStatus = JobStatus.NEW,
+    /** Marked by the owner once the interview for this opening is done. */
+    val interviewed: Boolean = false,
 )
 
 /** One API key. The secret itself is kept apart, encrypted; this is the bookkeeping. */

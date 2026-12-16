@@ -94,8 +94,8 @@ class Assistant(
                     ToolOutcome("Saved.")
                 }
                 WRITE_READING_SET -> {
-                    val set = planner.writeNextReadingSet(text("request"), replace, onStep)
-                    ToolOutcome("Set ${set.number} is in Read: \"${set.title}\" (${set.topic}), ${set.cards.size} cards, ${set.unseen} unread.")
+                    val set = planner.writeReadingSet(text("request"), replace, onStep)
+                    ToolOutcome("Added to the shelf in Read: \"${set.title}\" (${set.topic}), ${set.cards.size} cards. The shelf now holds ${store.state.value.shelf.size} sets to pick from.")
                 }
                 PLAN_WORKOUT -> {
                     val w = planner.planNextWorkout(text("request"), replace, onStep)
@@ -167,7 +167,7 @@ class Assistant(
             tool(UPDATE_PROFILE, "Save lasting facts about the person. Each field you fill replaces what was saved for it, so write the full new text. Use empty strings for fields that do not change.", Schemas.profileUpdate),
         ) + when (area) {
             Area.MAIN -> listOf(tool(HAND_OVER, "Move their latest message to the Read, Train or Jobs thread, where it is answered and the work is done. Ends your turn.", Schemas.handOver))
-            Area.READ -> listOf(tool(WRITE_READING_SET, "Write the next set of reading cards. An unfinished set is kept unless replace_unfinished is true.", Schemas.planRequest))
+            Area.READ -> listOf(tool(WRITE_READING_SET, "Write one more set of reading cards on what they ask for and add it to their shelf. With replace_unfinished true, the unread and unsaved sets are cleared and a fresh shelf of ten is written instead.", Schemas.planRequest))
             Area.TRAIN -> listOf(tool(PLAN_WORKOUT, "Plan the next gym session. An unfinished session is kept unless replace_unfinished is true.", Schemas.planRequest))
             Area.JOBS -> listOf(tool(SEARCH_JOBS, "Search the web for job openings that match the saved roles and add new ones to the list. Takes a few minutes.", Schemas.nothing))
         }

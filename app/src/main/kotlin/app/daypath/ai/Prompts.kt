@@ -52,16 +52,47 @@ object Prompts {
         else -> ""
     }
 
-    fun readingSet(s: AppState, number: Int, request: String, now: Long, skill: String): String = buildString {
+    /** Asks for the titles of the next [count] sets, so a whole shelf can be planned at once. */
+    fun shelfPlan(s: AppState, count: Int, request: String, skill: String): String = buildString {
+        appendLine("Plan the next $count reading sets for their shelf. They pick from the shelf in any order, so each set must stand on its own. Give only the topic, title and why for each; the cards are written afterwards.")
+        appendLine()
+        appendLine("Subjects they are studying:")
+        appendLine(s.profile.readingTopics.trim())
+        if (s.profile.readingLevel.isNotBlank()) appendLine("Their level: ${s.profile.readingLevel.trim()}")
+        appendLine("Keep the proportion between subjects across these $count sets. Spread each subject over different ideas instead of several sets on one.")
+        val done = s.reading.filter { it.finished }
+        if (done.isNotEmpty()) {
+            appendLine()
+            appendLine("Sets they finished, oldest first. Build on these and do not repeat them:")
+            done.takeLast(40).forEach { set ->
+                val unclear = set.cards.filter { it.unclear }.map { it.title }
+                appendLine("- [${set.topic}] ${set.title}" + if (unclear.isNotEmpty()) " | marked unclear: ${unclear.joinToString("; ")}" else "")
+            }
+        }
+        if (s.shelf.isNotEmpty()) {
+            appendLine()
+            appendLine("Already waiting on the shelf, do not repeat:")
+            s.shelf.forEach { appendLine("- [${it.topic}] ${it.title}") }
+        }
+        if (request.isNotBlank()) {
+            appendLine()
+            appendLine("They asked for this: ${request.trim()}")
+        }
+        appendLine()
+        append(skill)
+    }
+
+    fun readingSet(s: AppState, number: Int, request: String, now: Long, skill: String, planned: String = ""): String = buildString {
         val done = s.reading.filter { it.finished }
         appendLine("Write reading set number $number.")
+        if (planned.isNotEmpty()) appendLine("It has been planned as: $planned. Keep that topic and title.")
         appendLine()
         appendLine("Subjects they are studying:")
         appendLine(s.profile.readingTopics.trim())
         if (s.profile.readingLevel.isNotBlank()) appendLine("Their level: ${s.profile.readingLevel.trim()}")
         appendLine()
         if (done.isEmpty()) {
-            appendLine("This is the first set. Start with the idea the rest of the first subject depends on.")
+            appendLine("They have not finished a set yet.")
         } else {
             appendLine("Sets finished so far, oldest first:")
             done.takeLast(40).forEach { set ->
@@ -72,11 +103,7 @@ object Prompts {
                 if (kept.isNotEmpty()) append(" | kept: ${kept.joinToString("; ")}")
                 appendLine()
             }
-            val gap = gapLine(Planner.daysBetween(done.last().finishedAt, now), "set")
-            if (gap.isNotEmpty()) {
-                appendLine(gap)
-                appendLine("Make the first card a two-sentence reminder of the last set, then continue.")
-            }
+            if (s.shelf.isNotEmpty()) appendLine("Already waiting on the shelf, do not repeat: " + s.shelf.joinToString("; ") { it.title })
         }
         if (request.isNotBlank()) {
             appendLine()
@@ -143,7 +170,7 @@ object Prompts {
         val hidden = s.jobs.filter { it.status == JobStatus.HIDDEN }.take(15)
         if (hidden.isNotEmpty()) {
             appendLine()
-            appendLine("Openings they hid, so avoid similar ones:")
+            appendLine("Openings they deleted as irrelevant, so avoid similar ones:")
             hidden.forEach { appendLine("- ${it.title} at ${it.company}") }
         }
         val known = s.jobs.take(80)
@@ -268,8 +295,10 @@ object Schemas {
 
     val planRequest = obj(
         "request" to str("What they asked for in their own words, or an empty string"),
-        "replace_unfinished" to mapOf("type" to "boolean", "description" to "True to discard the unfinished one and make a new one"),
+        "replace_unfinished" to mapOf("type" to "boolean", "description" to "True to clear what is waiting first. For reading this removes the unread, unsaved sets from the shelf and writes a fresh shelf."),
     )
+
+    val shelfPlan = obj("sets" to list(obj("topic" to str(), "title" to str(), "why" to str())))
 
     val nothing = obj()
 

@@ -34,15 +34,16 @@ class DbTest {
         profile = Profile(gymNotes = "left knee"),
         reading = listOf(
             ReadingSet("s1", 1, "AI", "What a token is", "First", listOf(Card("c1", "T", "B", "K", seen = true, kept = true, image = "http://x/i.jpg", imageCredit = "Token"), Card("c2", "T2", "B2", "K2", unclear = true)), 10, 20),
-            ReadingSet("s2", 2, "Photography", "Light first", "Next", listOf(Card("c3", "T3", "B3", "K3")), 30),
+            ReadingSet("s2", 2, "Photography", "Light first", "Next", listOf(Card("c3", "T3", "B3", "K3")), 30, saved = true),
         ),
         workouts = listOf(Workout("w1", 1, "Easy base", "aerobic", "note", listOf(Exercise("Rowing", "20 min easy", "-", "long strokes", done = true, actual = "18 min", photo = "Rowing_Stationary")), 5, 6, 3, "fine", 40)),
-        jobs = listOf(Job("j1", "AI engineer", "Acme", "Remote", "https://a/1", "LinkedIn", "fits", "2 days ago", 99, JobStatus.SAVED)),
+        jobs = listOf(Job("j1", "AI engineer", "Acme", "Remote", "https://a/1", "LinkedIn", "fits", "2 days ago", 99, JobStatus.APPLIED, interviewed = true)),
         lastJobSearchAt = 77,
         keys = listOf(KeySlot("k1", "Personal", 10.0, "2026-12", 3.5), KeySlot("k2", "Work")),
         totalLimitUsd = 30.0,
         spendLog = listOf(Spend(1, "reading", "Personal", "m", 0.25)),
         backgroundRefresh = false,
+        theme = "dark",
     )
 
     @Test
@@ -51,6 +52,8 @@ class DbTest {
         assertEquals(AppState(), state)
         assertTrue(state.profile.readingTopics.startsWith("AI"))
         assertTrue(state.profile.gymGoal.contains("VO2 max"))
+        assertTrue(state.profile.jobNotes.contains("Contract work only"))
+        assertTrue(state.profile.jobSites.startsWith("jobs.micro1.ai"))
     }
 
     @Test
@@ -76,6 +79,61 @@ class DbTest {
         assertEquals(changed.jobs.sortedBy { it.id }, loaded.jobs.sortedBy { it.id })
         assertEquals(emptyList<Workout>(), loaded.workouts)
         assertEquals(listOf("k2", "k1"), loaded.keys.map { it.id })
+    }
+
+    @Test
+    fun aDatabaseFromTheFirstVersionIsUpgradedInPlace() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        Db(context, "old.db").apply {
+            save(null, AppState().copy(profile = Profile(jobLocations = "India, or remote", jobNotes = "", jobSites = "linkedin.com\nwellfound.com\nnaukri.com\nindeed.com", gymNotes = "left knee")))
+            writableDatabase.apply {
+                // Put the two changed tables back the way version 1 made them.
+                execSQL("DROP TABLE cards")
+                execSQL("DROP TABLE reading_sets")
+                execSQL("CREATE TABLE reading_sets (id TEXT PRIMARY KEY, number INTEGER NOT NULL, topic TEXT NOT NULL, title TEXT NOT NULL, why TEXT NOT NULL, created_at INTEGER NOT NULL, finished_at INTEGER NOT NULL)")
+                execSQL("CREATE TABLE cards (id TEXT PRIMARY KEY, set_id TEXT NOT NULL REFERENCES reading_sets(id) ON DELETE CASCADE, position INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, takeaway TEXT NOT NULL, image TEXT NOT NULL, image_credit TEXT NOT NULL, seen INTEGER NOT NULL, kept INTEGER NOT NULL, unclear INTEGER NOT NULL)")
+                execSQL("INSERT INTO reading_sets VALUES ('s9', 9, 'AI', 'Old set', 'why', 1, 0)")
+                execSQL("DROP TABLE jobs")
+                execSQL("CREATE TABLE jobs (id TEXT PRIMARY KEY, title TEXT NOT NULL, company TEXT NOT NULL, location TEXT NOT NULL, url TEXT NOT NULL, source TEXT NOT NULL, fit TEXT NOT NULL, posted TEXT NOT NULL, found_at INTEGER NOT NULL, status TEXT NOT NULL)")
+                execSQL("INSERT INTO jobs VALUES ('j9', 't', 'c', 'l', 'u', 's', 'f', 'p', 5, 'APPLIED')")
+                version = 1
+            }
+            close()
+        }
+        val db = Db(context, "old.db")
+        val state = db.load()
+        assertEquals("Old set", state.reading.single().title)
+        assertEquals(false, state.reading.single().saved)
+        assertEquals(false, state.jobs.single().interviewed)
+        assertEquals(Profile.DEFAULT_JOB_LOCATIONS, state.profile.jobLocations)
+        assertEquals(Profile.DEFAULT_JOB_NOTES, state.profile.jobNotes)
+        assertTrue(state.profile.jobSites.startsWith("jobs.micro1.ai"))
+        assertEquals("left knee", state.profile.gymNotes)
+        val changed = state.copy(reading = state.reading.map { it.copy(saved = true) }, jobs = state.jobs.map { it.copy(interviewed = true) })
+        db.save(state, changed)
+        assertEquals(changed, db.load())
+        db.close()
+    }
+
+    @Test
+    fun theShelfRefillsOnlyAfterFourOfTenAreFinished() {
+        fun sets(open: Int, done: Int) = AppState(reading = (1..open + done).map { ReadingSet("s$it", it, "AI", "t$it", "w", emptyList(), 1, if (it > open) 5 else 0) })
+        assertTrue(sets(0, 0).shelfNeedsRefill)
+        assertEquals(false, sets(10, 0).shelfNeedsRefill)
+        assertEquals(false, sets(7, 3).shelfNeedsRefill)
+        assertTrue(sets(6, 4).shelfNeedsRefill)
+        assertEquals(7, sets(7, 3).shelf.size)
+    }
+
+    @Test
+    fun unappliedJobsGoAfterFifteenDaysAndAppliedOnesStay() {
+        val day = 24 * 60 * 60 * 1000L
+        val now = 100 * day
+        fun job(id: String, age: Long, status: JobStatus) = Job(id, "t", "c", "l", "u$id", "s", "f", "p", now - age * day, status)
+        val kept = app.daypath.ai.Planner.dropOldJobs(
+            listOf(job("new", 2, JobStatus.NEW), job("old", 16, JobStatus.NEW), job("deleted", 16, JobStatus.HIDDEN), job("applied", 40, JobStatus.APPLIED), job("saved", 40, JobStatus.SAVED)), now,
+        )
+        assertEquals(listOf("new", "applied", "saved"), kept.map { it.id })
     }
 
     @Test
@@ -127,11 +185,12 @@ class DbTest {
     @Test
     fun widgetLinesSayWhatIsWaitingWorkingOrFailed() {
         val ready = TodayWidget.lines(full)
-        assertEquals("Set 2 · Light first", ready[0].title)
+        assertEquals("1 set to read", ready[0].title)
+        assertEquals("Light first", ready[0].detail)
         assertEquals("No session waiting", ready[1].title)
         assertEquals("No new openings", ready[2].title)
         val busy = TodayWidget.lines(full.copy(reading = emptyList()), working = setOf(Tasks.READING), failed = setOf(Tasks.WORKOUT))
-        assertEquals("Writing set 1", busy[0].title)
+        assertEquals("Writing your reading sets", busy[0].title)
         assertEquals("Couldn't plan session 2", busy[1].title)
         assertEquals("Open the app to add a key", TodayWidget.lines(AppState())[0].detail)
     }

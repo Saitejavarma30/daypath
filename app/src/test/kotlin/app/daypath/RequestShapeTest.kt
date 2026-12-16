@@ -85,6 +85,18 @@ class RequestShapeTest {
     }
 
     @Test
+    fun theShelfPlanAsksForTheMissingSetsAndTheJobSearchForRecentContractWork() {
+        val plan = Prompts.shelfPlan(AppState(), 10, "", File("src/main/assets/skills/reading.md").readText())
+        assertTrue(plan.contains("Plan the next 10 reading sets"))
+        assertTrue(plan.contains("Photography"))
+        assertEquals(listOf("sets"), Schemas.shelfPlan["required"])
+        val jobs = Prompts.jobSearch(AppState(), File("src/main/assets/skills/jobs.md").readText())
+        assertTrue(jobs.contains("last 3 days"))
+        assertTrue(jobs.contains("jobs.micro1.ai"))
+        assertTrue(jobs.contains("Contract work only"))
+    }
+
+    @Test
     fun styleRulesReachThePromptWithoutCheckerPatterns() {
         val rules = Prompts.styleRules(File("src/main/assets/style_rules.txt").readText())
         assertTrue(rules.contains("delve")) // tells-ok: checks that the banned list is sent

@@ -4,7 +4,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +32,7 @@ import app.daypath.ui.JobsScreen
 import app.daypath.ui.LibraryScreen
 import app.daypath.ui.ReadScreen
 import app.daypath.ui.ReaderScreen
+import app.daypath.ui.SetIntroScreen
 import app.daypath.ui.SettingsScreen
 import app.daypath.ui.SetupKeyScreen
 import app.daypath.ui.ThreadScreen
@@ -38,6 +42,7 @@ import app.daypath.ui.colors
 sealed interface Route {
     data object Home : Route
     data object Read : Route
+    data class SetIntro(val setId: String) : Route
     data class Reader(val setId: String) : Route
     data object Library : Route
     data object Train : Route
@@ -51,7 +56,7 @@ sealed interface Route {
     val tab: Int?
         get() = when (this) {
             Home -> 0
-            Read, Library -> 1
+            Read, Library, is SetIntro -> 1
             Train, History -> 2
             Jobs -> 3
             Chats -> 4
@@ -59,7 +64,9 @@ sealed interface Route {
         }
 
     companion object {
-        val tabs = listOf(Home, Read, Train, Jobs, Chats)
+        /** Built on each call. A stored list here was filled while these objects were still
+         *  being created, which left empty slots in it and crashed the app on a tab change. */
+        fun tabs(): List<Route> = listOf(Home, Read, Train, Jobs, Chats)
     }
 }
 
@@ -73,7 +80,7 @@ class Nav(start: Route = Route.Home) {
 
     fun tab(index: Int) {
         stack.clear()
-        stack.add(Route.tabs[index])
+        stack.add(Route.tabs()[index])
     }
 
     fun back() {
@@ -100,7 +107,16 @@ class MainActivity : ComponentActivity() {
         openTab(intent?.getIntExtra(EXTRA_TAB, -1) ?: -1)
         val app = application as App
         app.actions.prepare()
-        setContent { DaypathTheme { DaypathApp(app, nav) } }
+        setContent {
+            val theme by app.store.state.map { it.theme }.collectAsStateWithLifecycle(app.store.state.value.theme)
+            val dark = when (theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+            // Status and navigation bar icons follow the app's theme, not the phone's.
+            LaunchedEffect(dark) {
+                val style = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                enableEdgeToEdge(style, style)
+            }
+            DaypathTheme(dark) { DaypathApp(app, nav) }
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -109,7 +125,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openTab(index: Int) {
-        if (index in Route.tabs.indices) nav.tab(index)
+        if (index in Route.tabs().indices) nav.tab(index)
     }
 
     companion object {
@@ -141,6 +157,7 @@ fun DaypathApp(app: App, nav: Nav) {
                 when (route) {
                     Route.Home -> HomeScreen(view)
                     Route.Read -> ReadScreen(view)
+                    is Route.SetIntro -> SetIntroScreen(view, route.setId)
                     is Route.Reader -> ReaderScreen(view, route.setId)
                     Route.Library -> LibraryScreen(view)
                     Route.Train -> TrainScreen(view)

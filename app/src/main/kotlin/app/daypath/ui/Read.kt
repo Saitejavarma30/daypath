@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import app.daypath.Route
 import app.daypath.Tasks
 import app.daypath.View
+import app.daypath.data.AppState
 import app.daypath.data.Area
 import app.daypath.data.Card
 import app.daypath.data.ReadingSet
@@ -50,36 +51,110 @@ private val paperShape = RoundedCornerShape(24.dp)
 
 @Composable
 fun ReadScreen(v: View) {
-    val set = v.s.reading.firstOrNull { !it.finished }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val shelf = v.s.shelf
+    val saved = v.s.reading.filter { it.saved }.reversed()
+    val finished = v.s.reading.filter { it.finished }.sortedByDescending { it.finishedAt }
     val run = v.running[Tasks.READING]
     val error = v.errors[Tasks.READING]
-    val number = (v.s.reading.maxOfOrNull { it.number } ?: 0) + 1
     Column(Modifier.fillMaxSize()) {
-        TopBar("Read") { IconBtn(Icons.library, "Library") { v.nav.go(Route.Library) } }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            when {
-                set != null -> SetIntro(set)
-                run != null -> StepsCard("Writing set $number", run, colors.read, "Usually 1 to 3 minutes. It will be waiting here.", onStop = { Tasks.stop(Tasks.READING) })
-                error != null -> FailCard("Couldn't write set $number", error, { v.act.writeNextSet() }, { v.nav.go(Route.Settings) })
-                else -> Empty(Area.READ, Icons.read, "No set waiting", "Sets come one after another. The next one follows from the last one you finished.") {
-                    Filled("Write set $number", colors.read.main, { v.act.writeNextSet() })
+        TopBar("Read") {
+            Row {
+                IconBtn(Icons.chat, "Ask for different sets") { v.nav.go(Route.Thread(Area.READ)) }
+                IconBtn(Icons.library, "Kept cards") { v.nav.go(Route.Library) }
+            }
+        }
+        CountTabs(listOf("To read" to shelf.size, "Saved" to saved.size, "Finished" to finished.size), tab, colors.read) { tab = it }
+        val sets = listOf(shelf, saved, finished)[tab]
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (tab == 0 && run != null) item("run") {
+                StepsCard("Writing sets for your shelf", run, colors.read, "Each set appears here when it is written. You can close the app.", onStop = { Tasks.stop(Tasks.READING) })
+            }
+            if (tab == 0 && run == null && error != null) item("error") {
+                FailCard("Couldn't write your sets", error, { v.act.fillShelf() }, { v.nav.go(Route.Settings) })
+            }
+            if (sets.isEmpty() && !(tab == 0 && (run != null || error != null))) item("empty") {
+                when (tab) {
+                    0 -> Empty(Area.READ, Icons.read, "Nothing on the shelf", "The shelf holds ${AppState.SHELF_SIZE} sets to pick from, in any order.") {
+                        Filled("Write ${AppState.SHELF_SIZE} sets", colors.read.main, { v.act.fillShelf() })
+                    }
+                    1 -> Empty(Area.READ, Icons.keep, "No saved sets", "Tap the bookmark on a set to keep the whole set here, finished or not.")
+                    else -> Empty(Area.READ, Icons.check, "No finished sets yet", "A set moves here when you read its last card. You can open it again any time.")
                 }
             }
-            Gap(16.dp)
-        }
-        if (set != null) {
-            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Filled(if (set.cards.any { it.seen }) "Continue set" else "Start set", colors.read.main, { v.nav.go(Route.Reader(set.id)) }, Modifier.fillMaxWidth(), height = 56.dp)
-                Plain("Ask for a different set", colors.read.main, { v.nav.go(Route.Thread(Area.READ)) })
+            items(sets, key = { it.id }) { set -> Stack(v, set) }
+            if (tab == 0 && shelf.isNotEmpty() && run == null) item("rule") {
+                val more = shelf.size - (AppState.SHELF_SIZE - AppState.REFILL_AFTER)
+                T(
+                    if (more > 0) "New sets are written after you finish $more more. Nothing here changes until then."
+                    else "The shelf will be filled back up to ${AppState.SHELF_SIZE}.",
+                    Type.small, colors.ink3, Modifier.padding(horizontal = 4.dp),
+                )
             }
         }
+    }
+}
+
+/** One set on the shelf, drawn as a small pile of cards. */
+@Composable
+private fun Stack(v: View, set: ReadingSet) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Block(radius = 18.dp, fill = colors.paper, padding = PaddingValues(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 4.dp), onClick = { v.nav.go(Route.SetIntro(set.id)) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val picture = set.cards.firstOrNull { it.image.isNotEmpty() }
+                if (picture != null) {
+                    Photo(picture.image, picture.imageCredit, Modifier.width(76.dp), ratio = 1f, radius = 12.dp)
+                    Gap(14.dp)
+                }
+                Column(Modifier.weight(1f)) {
+                    Eyebrow(set.topic, colors.read.main)
+                    Gap(4.dp)
+                    T(set.title, Type.listSerif, maxLines = 3)
+                    Gap(6.dp)
+                    T(
+                        when {
+                            set.finished -> "${set.cards.size} cards · finished"
+                            set.started -> "${set.cards.size - set.unseen} of ${set.cards.size} read"
+                            else -> "${set.cards.size} cards · about ${set.minutes} min"
+                        },
+                        Type.small, if (set.started && !set.finished) colors.read.main else colors.ink3,
+                    )
+                }
+                IconBtn(if (set.saved) Icons.kept else Icons.keep, if (set.saved) "Remove from saved" else "Save this set", if (set.saved) colors.read.main else colors.ink2) { v.act.toggleSaved(set.id) }
+            }
+        }
+        listOf(14.dp, 26.dp).forEach { inset ->
+            Box(Modifier.fillMaxWidth().padding(horizontal = inset).height(5.dp).clip(RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp)).background(colors.surface3))
+        }
+    }
+}
+
+@Composable
+fun SetIntroScreen(v: View, setId: String) {
+    val set = v.s.reading.firstOrNull { it.id == setId }
+    if (set == null) {
+        LaunchedEffect(Unit) { v.nav.back() }
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(if (set.finished) "Finished set" else "Set", onBack = { v.nav.back() }) {
+            Plain(if (set.saved) "Saved" else "Save set", colors.read.main, { v.act.toggleSaved(set.id) }, icon = if (set.saved) Icons.kept else Icons.keep)
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            SetIntro(set)
+            Gap(16.dp)
+        }
+        Filled(
+            when { set.finished -> "Read again"; set.started -> "Continue set"; else -> "Start set" },
+            colors.read.main, { v.nav.go(Route.Reader(set.id)) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), height = 56.dp,
+        )
     }
 }
 
 @Composable
 private fun SetIntro(set: ReadingSet) {
     Column(Modifier.shadow(2.dp, paperShape).clip(paperShape).background(colors.paper).border(1.dp, colors.outline, paperShape).padding(22.dp)) {
-        Eyebrow("Set ${set.number} · ${set.topic}", colors.read.main)
+        Eyebrow(set.topic, colors.read.main)
         Gap(14.dp)
         val picture = set.cards.firstOrNull { it.image.isNotEmpty() }
         if (picture != null) {
@@ -113,7 +188,8 @@ fun ReaderScreen(v: View, setId: String) {
         LaunchedEffect(Unit) { v.nav.back() }
         return
     }
-    if (set.finished) {
+    var done by rememberSaveable { mutableStateOf(false) }
+    if (done) {
         SetDone(v, set)
         return
     }
@@ -129,7 +205,7 @@ fun ReaderScreen(v: View, setId: String) {
             IconBtn(Icons.close, "Close") { v.nav.back() }
             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 Row {
-                    T("Set ${set.number}", Type.label, modifier = Modifier.weight(1f))
+                    T(set.title, Type.label, modifier = Modifier.weight(1f), maxLines = 1)
                     T("${page + 1} of ${set.cards.size}", Type.small, colors.ink3)
                 }
                 Gap(6.dp)
@@ -155,7 +231,11 @@ fun ReaderScreen(v: View, setId: String) {
             Box(
                 Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(colors.read.main)
                     .clickable(role = Role.Button, onClickLabel = if (last) "Finish set" else "Next card") {
-                        if (last) v.act.finishSet(set.id) else scope.launch { pager.animateScrollToPage(page + 1) }
+                        when {
+                            !last -> scope.launch { pager.animateScrollToPage(page + 1) }
+                            set.finished -> v.nav.back()
+                            else -> { v.act.finishSet(set.id); done = true }
+                        }
                     },
                 Alignment.Center,
             ) { Icon(if (last) Icons.check else Icons.next, null, Modifier.size(24.dp), colors.onArea) }
@@ -224,11 +304,11 @@ private fun SetDone(v: View, set: ReadingSet) {
     val kept = set.cards.filter { it.kept }
     val unclear = set.cards.filter { it.unclear }
     val run = v.running[Tasks.READING]
-    val next = v.s.reading.firstOrNull { !it.finished }
+    val shelf = v.s.shelf
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) { IconBtn(Icons.close, "Close") { v.nav.back() } }
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) { IconBtn(Icons.close, "Close") { v.nav.tab(1) } }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            Eyebrow("Set ${set.number} finished", colors.read.main)
+            Eyebrow("Set finished", colors.read.main)
             Gap(8.dp)
             T(set.title, Type.display)
             Gap(10.dp)
@@ -256,23 +336,30 @@ private fun SetDone(v: View, set: ReadingSet) {
                     Gap(6.dp)
                     Plain("Explain it again", colors.read.main, {
                         v.nav.go(Route.Thread(Area.READ))
-                        v.act.ask(Area.READ, "Explain card ${set.cards.indexOf(card) + 1} of set ${set.number} again, in a different way: ${card.title}")
+                        v.act.ask(Area.READ, "Explain this card from the set \"${set.title}\" again, in a different way: ${card.title}")
                     }, Modifier.padding(start = 18.dp))
                 }
             }
             Gap(16.dp)
-            when {
-                run != null -> StepsCard("Writing set ${set.number + 1}", run, colors.read, "Usually 1 to 3 minutes. It will be waiting in Read.", onStop = { Tasks.stop(Tasks.READING) })
-                next != null -> Block(radius = 18.dp, onClick = { v.nav.back(); v.nav.go(Route.Reader(next.id)) }) {
-                    Eyebrow("Next · set ${next.number} · ${next.topic}", colors.read.main)
-                    Gap(4.dp)
-                    T(next.title, Type.listSerif)
+            Block(radius = 18.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        T(if (set.saved) "This set is saved" else "Keep this whole set?", Type.label)
+                        T("Saved sets stay under Saved in Read.", Type.small, colors.ink3)
+                    }
+                    IconBtn(if (set.saved) Icons.kept else Icons.keep, "Save this set", colors.read.main) { v.act.toggleSaved(set.id) }
                 }
-                v.errors[Tasks.READING] != null -> FailCard("Couldn't write set ${set.number + 1}", v.errors.getValue(Tasks.READING), { v.act.writeNextSet() }, { v.nav.go(Route.Settings) })
+            }
+            Gap(12.dp)
+            val more = shelf.size - (AppState.SHELF_SIZE - AppState.REFILL_AFTER)
+            when {
+                run != null -> StepsCard("Writing new sets for your shelf", run, colors.read, "They appear in Read as each one is written.", onStop = { Tasks.stop(Tasks.READING) })
+                v.errors[Tasks.READING] != null -> FailCard("Couldn't write new sets", v.errors.getValue(Tasks.READING), { v.act.fillShelf() }, { v.nav.go(Route.Settings) })
+                else -> T("${shelf.size} sets left to pick from." + if (more > 0) " New ones are written after you finish $more more." else "", Type.body, colors.ink2, Modifier.padding(horizontal = 4.dp))
             }
             Gap(16.dp)
         }
-        Filled("Done", colors.ink, { v.nav.back() }, Modifier.fillMaxWidth().padding(16.dp), ink = colors.onInk, height = 56.dp)
+        Filled("Back to the shelf", colors.ink, { v.nav.tab(1) }, Modifier.fillMaxWidth().padding(16.dp), ink = colors.onInk, height = 56.dp)
     }
 }
 
@@ -285,10 +372,9 @@ fun LibraryScreen(v: View) {
     val all = v.s.reading.flatMap { set -> set.cards.map { set to it } }.reversed()
     val kept = all.filter { it.second.kept }
     val unclear = all.filter { it.second.unclear }
-    val finished = v.s.reading.filter { it.finished }.reversed()
     Column(Modifier.fillMaxSize()) {
-        TopBar("Library", onBack = { v.nav.back() })
-        CountTabs(listOf("Kept" to kept.size, "Unclear" to unclear.size, "Finished sets" to finished.size), tab, colors.read) { tab = it }
+        TopBar("Kept cards", "Single cards you kept or marked unclear", onBack = { v.nav.back() })
+        CountTabs(listOf("Kept" to kept.size, "Unclear" to unclear.size), tab, colors.read) { tab = it }
         val topics = v.s.reading.map { it.topic }.distinct()
         if (topics.size > 1) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -302,21 +388,20 @@ fun LibraryScreen(v: View) {
             }
         } else Gap(12.dp)
         val cards = (if (tab == 0) kept else unclear).filter { topic.isEmpty() || it.first.topic == topic }
-        val sets = finished.filter { topic.isEmpty() || it.topic == topic }
-        if ((tab < 2 && cards.isEmpty()) || (tab == 2 && sets.isEmpty())) {
+        if (cards.isEmpty()) {
             Empty(
-                Area.READ, listOf(Icons.keep, Icons.unclear, Icons.library)[tab],
-                listOf("Nothing kept yet", "Nothing marked unclear", "No finished sets yet")[tab],
-                listOf("Tap Keep on a card worth coming back to. It is collected here.", "Mark a card unclear and the next set explains it again in a different way.", "Sets you finish are listed here in the order you read them.")[tab],
+                Area.READ, listOf(Icons.keep, Icons.unclear)[tab],
+                listOf("Nothing kept yet", "Nothing marked unclear")[tab],
+                listOf("Tap Keep on a card worth coming back to. It is collected here.", "Mark a card unclear and a later set explains it again in a different way.")[tab],
             )
             return@Column
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (tab < 2) items(cards, key = { it.second.id }) { (set, card) ->
-                Block(radius = 18.dp, onClick = { if (!set.finished) v.nav.go(Route.Reader(set.id)) }) {
+            items(cards, key = { it.second.id }) { (set, card) ->
+                Block(radius = 18.dp, onClick = { v.nav.go(Route.SetIntro(set.id)) }) {
                     Row {
                         Column(Modifier.weight(1f)) {
-                            T("${set.topic} · Set ${set.number}", Type.small, colors.ink3)
+                            T("${set.topic} · ${set.title}", Type.small, colors.ink3, maxLines = 1)
                             Gap(4.dp)
                             T(card.title, Type.listSerif)
                             Gap(6.dp)
@@ -327,12 +412,6 @@ fun LibraryScreen(v: View) {
                             Photo(card.image, card.imageCredit, Modifier.width(72.dp), ratio = 1f, radius = 12.dp)
                         }
                     }
-                }
-            } else items(sets, key = { it.id }) { set ->
-                Block(radius = 18.dp) {
-                    T("${set.topic} · Set ${set.number} · ${set.cards.size} cards", Type.small, colors.ink3)
-                    Gap(4.dp)
-                    T(set.title, Type.listSerif)
                 }
             }
         }

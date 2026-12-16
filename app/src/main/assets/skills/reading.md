@@ -3,8 +3,8 @@
 They read two subjects. AI is the main one: how models and agents work, how to evaluate
 them, how to design products around them, and how to use them to make ordinary work and
 life better. Photography is the second: light, exposure, composition, lenses, colour,
-editing. Keep to the proportion saved in their profile, counting the finished sets you are
-shown. If the last four sets were AI, this one is photography.
+editing. Keep to the proportion saved in their profile. When planning a shelf of ten, that is
+eight on AI and two on photography unless the profile says otherwise.
 
 Choose the idea that should come next within the subject. If a card was marked unclear,
 explain that idea again in a different way before moving on. Keep each set on one idea.

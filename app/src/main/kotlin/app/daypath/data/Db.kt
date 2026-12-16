@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** The app's one database file, daypath.db. Everything except the API key secrets is here. */
-class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(context, name, null, 1) {
+class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(context, name, null, 2) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -21,7 +21,8 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
                 blocked_until INTEGER NOT NULL, blocked_why TEXT NOT NULL)""",
             "CREATE TABLE spend (at INTEGER NOT NULL, task TEXT NOT NULL, key_label TEXT NOT NULL, model TEXT NOT NULL, usd REAL NOT NULL)",
             """CREATE TABLE reading_sets (id TEXT PRIMARY KEY, number INTEGER NOT NULL, topic TEXT NOT NULL,
-                title TEXT NOT NULL, why TEXT NOT NULL, created_at INTEGER NOT NULL, finished_at INTEGER NOT NULL)""",
+                title TEXT NOT NULL, why TEXT NOT NULL, created_at INTEGER NOT NULL, finished_at INTEGER NOT NULL,
+                saved INTEGER NOT NULL DEFAULT 0)""",
             """CREATE TABLE cards (id TEXT PRIMARY KEY, set_id TEXT NOT NULL REFERENCES reading_sets(id) ON DELETE CASCADE,
                 position INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, takeaway TEXT NOT NULL,
                 image TEXT NOT NULL, image_credit TEXT NOT NULL,
@@ -35,14 +36,27 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
                 photo TEXT NOT NULL, done INTEGER NOT NULL, actual TEXT NOT NULL, PRIMARY KEY (workout_id, position))""",
             """CREATE TABLE jobs (id TEXT PRIMARY KEY, title TEXT NOT NULL, company TEXT NOT NULL, location TEXT NOT NULL,
                 url TEXT NOT NULL, source TEXT NOT NULL, fit TEXT NOT NULL, posted TEXT NOT NULL,
-                found_at INTEGER NOT NULL, status TEXT NOT NULL)""",
+                found_at INTEGER NOT NULL, status TEXT NOT NULL, interviewed INTEGER NOT NULL DEFAULT 0)""",
             """CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, area TEXT NOT NULL, from_user INTEGER NOT NULL,
                 body TEXT NOT NULL, link TEXT NOT NULL, created_at INTEGER NOT NULL)""",
             "CREATE INDEX messages_by_area ON messages (area, id)",
         ).forEach(db::execSQL)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE reading_sets ADD COLUMN saved INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE jobs ADD COLUMN interviewed INTEGER NOT NULL DEFAULT 0")
+            // The job search moved to US contract work. Rows still holding the first
+            // defaults follow; anything the owner changed through chat is left alone.
+            val d = Profile()
+            listOf(
+                Triple("job_locations", "India, or remote", d.jobLocations),
+                Triple("job_notes", "", d.jobNotes),
+                Triple("job_sites", "linkedin.com\nwellfound.com\nnaukri.com\nindeed.com", d.jobSites),
+            ).forEach { (name, old, new) -> db.execSQL("UPDATE settings SET value = ? WHERE name = ? AND value = ?", arrayOf(new, name, old)) }
+        }
+    }
 
     // ---- state ----
 
@@ -72,14 +86,14 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
                 jobSites = settings["job_sites"] ?: d.jobSites,
                 model = settings["model"] ?: d.model,
             ),
-            reading = db.rows("SELECT id, number, topic, title, why, created_at, finished_at FROM reading_sets ORDER BY number") {
-                ReadingSet(it.getString(0), it.getInt(1), it.getString(2), it.getString(3), it.getString(4), cards[it.getString(0)].orEmpty(), it.getLong(5), it.getLong(6))
+            reading = db.rows("SELECT id, number, topic, title, why, created_at, finished_at, saved FROM reading_sets ORDER BY number") {
+                ReadingSet(it.getString(0), it.getInt(1), it.getString(2), it.getString(3), it.getString(4), cards[it.getString(0)].orEmpty(), it.getLong(5), it.getLong(6), it.flag(7))
             },
             workouts = db.rows("SELECT id, number, name, focus, note, created_at, finished_at, effort, comment, minutes FROM workouts ORDER BY number") {
                 Workout(it.getString(0), it.getInt(1), it.getString(2), it.getString(3), it.getString(4), exercises[it.getString(0)].orEmpty(), it.getLong(5), it.getLong(6), it.getInt(7), it.getString(8), it.getInt(9))
             },
-            jobs = db.rows("SELECT id, title, company, location, url, source, fit, posted, found_at, status FROM jobs ORDER BY found_at DESC, rowid") {
-                Job(it.getString(0), it.getString(1), it.getString(2), it.getString(3), it.getString(4), it.getString(5), it.getString(6), it.getString(7), it.getLong(8), runCatching { JobStatus.valueOf(it.getString(9)) }.getOrDefault(JobStatus.NEW))
+            jobs = db.rows("SELECT id, title, company, location, url, source, fit, posted, found_at, status, interviewed FROM jobs ORDER BY found_at DESC, rowid") {
+                Job(it.getString(0), it.getString(1), it.getString(2), it.getString(3), it.getString(4), it.getString(5), it.getString(6), it.getString(7), it.getLong(8), runCatching { JobStatus.valueOf(it.getString(9)) }.getOrDefault(JobStatus.NEW), it.flag(10))
             },
             lastJobSearchAt = settings["last_job_search_at"]?.toLongOrNull() ?: 0,
             keys = db.rows("SELECT id, label, limit_usd, month, spent_usd, blocked_until, blocked_why FROM api_keys ORDER BY position") {
@@ -90,6 +104,7 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
                 Spend(it.getLong(0), it.getString(1), it.getString(2), it.getString(3), it.getDouble(4))
             },
             backgroundRefresh = settings["background_refresh"] != "0",
+            theme = settings["theme"] ?: "system",
         )
     }
 
@@ -99,7 +114,7 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
         db.beginTransaction()
         try {
             if (old == null || old.profile != new.profile || old.lastJobSearchAt != new.lastJobSearchAt ||
-                old.totalLimitUsd != new.totalLimitUsd || old.backgroundRefresh != new.backgroundRefresh
+                old.totalLimitUsd != new.totalLimitUsd || old.backgroundRefresh != new.backgroundRefresh || old.theme != new.theme
             ) {
                 val p = new.profile
                 mapOf(
@@ -110,6 +125,7 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
                     "last_job_search_at" to new.lastJobSearchAt.toString(),
                     "total_limit_usd" to new.totalLimitUsd.toString(),
                     "background_refresh" to if (new.backgroundRefresh) "1" else "0",
+                    "theme" to new.theme,
                 ).forEach { (name, value) ->
                     db.insertWithOnConflict("settings", null, values("name" to name, "value" to value), SQLiteDatabase.CONFLICT_REPLACE)
                 }
@@ -127,7 +143,7 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
                 }
             }
             sync(db, "reading_sets", old?.reading.orEmpty(), new.reading, { it.id }) { set ->
-                db.insert("reading_sets", null, values("id" to set.id, "number" to set.number, "topic" to set.topic, "title" to set.title, "why" to set.why, "created_at" to set.createdAt, "finished_at" to set.finishedAt))
+                db.insert("reading_sets", null, values("id" to set.id, "number" to set.number, "topic" to set.topic, "title" to set.title, "why" to set.why, "created_at" to set.createdAt, "finished_at" to set.finishedAt, "saved" to set.saved))
                 set.cards.forEachIndexed { i, c ->
                     db.insert("cards", null, values("id" to c.id, "set_id" to set.id, "position" to i, "title" to c.title, "body" to c.body, "takeaway" to c.takeaway, "image" to c.image, "image_credit" to c.imageCredit, "seen" to c.seen, "kept" to c.kept, "unclear" to c.unclear))
                 }
@@ -139,7 +155,7 @@ class Db(context: Context, name: String? = "daypath.db") : SQLiteOpenHelper(cont
                 }
             }
             sync(db, "jobs", old?.jobs.orEmpty(), new.jobs, { it.id }) { j ->
-                db.insert("jobs", null, values("id" to j.id, "title" to j.title, "company" to j.company, "location" to j.location, "url" to j.url, "source" to j.source, "fit" to j.fit, "posted" to j.posted, "found_at" to j.foundAt, "status" to j.status.name))
+                db.insert("jobs", null, values("id" to j.id, "title" to j.title, "company" to j.company, "location" to j.location, "url" to j.url, "source" to j.source, "fit" to j.fit, "posted" to j.posted, "found_at" to j.foundAt, "status" to j.status.name, "interviewed" to j.interviewed))
             }
             db.setTransactionSuccessful()
         } finally {

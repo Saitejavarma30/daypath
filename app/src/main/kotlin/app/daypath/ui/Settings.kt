@@ -119,13 +119,24 @@ fun SettingsScreen(v: View) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         T("Background refresh", Type.title)
-                        T("Prepare the next set and session and search for jobs twice a day while the phone is idle.", Type.small, colors.ink2)
+                        T("Twice a day while the phone is idle: search for jobs, plan the next session if none is waiting, and refill the reading shelf once 4 sets are finished.", Type.small, colors.ink2)
                     }
                     Gap(12.dp)
                     Switch(
                         v.s.backgroundRefresh, { v.act.setBackgroundRefresh(it) },
                         colors = SwitchDefaults.colors(checkedTrackColor = colors.ink, checkedThumbColor = colors.onInk, uncheckedTrackColor = colors.surface3, uncheckedThumbColor = colors.ink3, uncheckedBorderColor = colors.outline2),
                     )
+                }
+            }
+            Gap(16.dp)
+            Block(radius = 18.dp) {
+                T("Appearance", Type.title)
+                Gap(10.dp)
+                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    listOf("system" to "Same as phone", "light" to "Light", "dark" to "Dark").forEach { (id, label) ->
+                        if (v.s.theme == id) Filled(label, colors.ink, {}, Modifier.weight(1f), ink = colors.onInk)
+                        else Outlined(label, { v.act.setTheme(id) }, Modifier.weight(1f))
+                    }
                 }
             }
             Gap(24.dp)

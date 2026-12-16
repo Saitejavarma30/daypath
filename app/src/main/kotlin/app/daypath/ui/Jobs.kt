@@ -52,6 +52,7 @@ fun JobsScreen(v: View) {
                 },
             ) { IconBtn(Icons.chat, "Change what is searched") { v.nav.go(Route.Thread(Area.JOBS)) } }
             CountTabs(listOf("New" to groups[0].size, "Saved" to groups[1].size, "Applied" to groups[2].size), tab, colors.jobs) { tab = it }
+            val interviews = groups[2].count { it.interviewed }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (run != null && tab == 0) item("run") {
                     StepsCard("Searching", run, colors.jobs, "Your current list stays until the new one is ready.", onStop = { Tasks.stop(Tasks.JOBS) })
@@ -61,14 +62,20 @@ fun JobsScreen(v: View) {
                 }
                 if (groups[tab].isEmpty() && !(tab == 0 && (run != null || error != null))) item("empty") {
                     when (tab) {
-                        0 -> Empty(Area.JOBS, Icons.search, "No new openings", "Searching for ${v.s.profile.jobTitles} in ${v.s.profile.jobLocations}. Tell the Jobs chat to change the roles, the places or what to avoid.")
+                        0 -> Empty(Area.JOBS, Icons.search, "No new openings", "Looking for ${v.s.profile.jobTitles}. ${v.s.profile.jobLocations}. Only postings from the last 3 days are listed. Tell the Jobs chat to change any of this.")
                         1 -> Empty(Area.JOBS, Icons.keep, "Nothing saved", "Tap the bookmark on an opening to keep it here while you decide.")
-                        else -> Empty(Area.JOBS, Icons.applied, "Nothing marked applied", "When you apply somewhere, tap the applied mark on that opening. It moves here so you can see where you stand.") {
+                        else -> Empty(Area.JOBS, Icons.applied, "Nothing marked applied", "When you apply somewhere, tap the applied mark on that opening. It moves here, where you can also mark the interview as given.") {
                             if (groups[0].isNotEmpty()) Tonal("See ${groups[0].size} new openings", colors.jobs, { tab = 0 })
                         }
                     }
                 }
+                if (tab == 2 && groups[2].isNotEmpty()) item("count") {
+                    T("$interviews of ${groups[2].size} interviews given", Type.small, colors.ink3, Modifier.padding(horizontal = 4.dp))
+                }
                 items(groups[tab], key = { it.id }) { job -> JobCard(v, job) }
+                if (groups[tab].isNotEmpty()) item("note") {
+                    T("Openings you did not apply to or save are removed 15 days after they were found.", Type.small, colors.ink3, Modifier.padding(horizontal = 4.dp))
+                }
             }
         }
         if (run == null) {
@@ -110,7 +117,14 @@ private fun JobCard(v: View, job: Job) {
             IconBtn(Icons.applied, if (applied) "Not applied" else "Mark applied", if (applied) colors.jobs.main else colors.ink) {
                 v.act.setJobStatus(job.id, if (applied) JobStatus.NEW else JobStatus.APPLIED)
             }
-            IconBtn(Icons.hide, "Hide, and show fewer like it") { v.act.setJobStatus(job.id, JobStatus.HIDDEN) }
+            IconBtn(Icons.trash, "Delete this opening") { v.act.setJobStatus(job.id, JobStatus.HIDDEN) }
+        }
+        if (job.status == JobStatus.APPLIED) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T("Interview", Type.label, colors.ink2, Modifier.weight(1f).padding(start = 12.dp))
+                if (job.interviewed) Tonal("Given", colors.jobs, { v.act.setInterviewed(job.id, false) }, icon = Icons.check)
+                else Outlined("Not given yet", { v.act.setInterviewed(job.id, true) })
+            }
         }
     }
 }

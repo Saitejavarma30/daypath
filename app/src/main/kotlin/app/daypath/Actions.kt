@@ -1,6 +1,7 @@
 package app.daypath
 
 import app.daypath.ai.KeyPool
+import app.daypath.ai.Planner
 import app.daypath.data.AppState
 import app.daypath.data.Area
 import app.daypath.data.Card
@@ -23,8 +24,9 @@ class Actions(private val app: App) {
      *  key is added, so nothing has to be set up or asked for by hand. */
     fun prepare() {
         val s = store.state.value
+        store.update { it.copy(jobs = Planner.dropOldJobs(it.jobs, System.currentTimeMillis())) }
         if (s.keys.isEmpty()) return
-        if (s.reading.none { !it.finished } && Tasks.READING !in Tasks.errors.value) writeNextSet()
+        if (s.shelfNeedsRefill && Tasks.READING !in Tasks.errors.value) fillShelf()
         if (s.workouts.none { !it.finished } && Tasks.WORKOUT !in Tasks.errors.value) planNextWorkout()
         if (s.lastJobSearchAt == 0L && Tasks.JOBS !in Tasks.errors.value) searchJobs()
     }
@@ -43,11 +45,16 @@ class Actions(private val app: App) {
     fun toggleKept(setId: String, cardId: String) = editCard(setId, cardId) { it.copy(kept = !it.kept) }
     fun toggleUnclear(setId: String, cardId: String) = editCard(setId, cardId) { it.copy(unclear = !it.unclear) }
 
-    fun writeNextSet(request: String = "") = Tasks.run(Tasks.READING, "Choosing what comes next") {
-        app.planner.writeNextReadingSet(request) { Tasks.step(Tasks.READING, it) }
+    fun toggleSaved(setId: String) {
+        store.update { s -> s.copy(reading = s.reading.map { if (it.id == setId) it.copy(saved = !it.saved) else it }) }
     }
 
-    /** Finishing a set is what moves the sequence on; the next one is written straight away. */
+    /** Writes sets until the shelf is full again. */
+    fun fillShelf() = Tasks.run(Tasks.READING, "Looking at what you have read") {
+        app.planner.fillShelf { Tasks.step(Tasks.READING, it) }
+    }
+
+    /** A finished set moves to Finished. New sets are written only once enough of the shelf is read. */
     fun finishSet(setId: String) {
         val now = System.currentTimeMillis()
         store.update { s ->
@@ -55,7 +62,7 @@ class Actions(private val app: App) {
                 if (set.id != setId || set.finished) set else set.copy(finishedAt = now, cards = set.cards.map { it.copy(seen = true) })
             })
         }
-        writeNextSet()
+        if (store.state.value.shelfNeedsRefill) fillShelf()
     }
 
     // Training
@@ -98,6 +105,10 @@ class Actions(private val app: App) {
 
     fun setJobStatus(id: String, status: JobStatus) {
         store.update { s -> s.copy(jobs = s.jobs.map { if (it.id == id) it.copy(status = status) else it }) }
+    }
+
+    fun setInterviewed(id: String, given: Boolean) {
+        store.update { s -> s.copy(jobs = s.jobs.map { if (it.id == id) it.copy(interviewed = given) else it }) }
     }
 
     // Chat
@@ -173,6 +184,10 @@ class Actions(private val app: App) {
 
     fun setTotalLimit(usd: Double) {
         store.update { it.copy(totalLimitUsd = usd) }
+    }
+
+    fun setTheme(theme: String) {
+        store.update { it.copy(theme = theme) }
     }
 
     fun setBackgroundRefresh(on: Boolean) {

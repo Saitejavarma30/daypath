@@ -41,6 +41,8 @@ class ScreensTest {
                 reading = if (!withWork) emptyList() else listOf(
                     ReadingSet("s4", 4, "Photography", "Light before lenses", "why", cards.map { c -> c.copy(id = "o" + c.id) }, 1, 2),
                     ReadingSet("s5", 5, "AI", "How rerankers earn their latency", "Why a slower second model over the top 50 can beat a better first stage, and how to tell when it stops paying off.", cards, 3),
+                    ReadingSet("s6", 6, "AI", "What an agent loop does between your message and its answer", "why", cards.map { c -> c.copy(id = "a" + c.id, seen = false) }, 3, saved = true),
+                    ReadingSet("s7", 7, "Photography", "Reading a histogram", "why", cards.map { c -> c.copy(id = "p" + c.id, seen = false, image = "") }, 3),
                 ),
                 workouts = if (!withWork) emptyList() else listOf(
                     Workout("w11", 11, "Easy base on the rower", "aerobic", "", listOf(Exercise("Rowing", "30 min easy", "-", "", done = true)), 1, 2, 3, "Breathing settled after ten minutes.", 40),
@@ -56,7 +58,7 @@ class ScreensTest {
                 ),
                 jobs = if (!withWork) emptyList() else listOf(
                     Job("j1", "Senior Software Engineer, Search & Ranking", "Fernway Commerce", "Bengaluru · Hybrid", "https://example.invalid/1", "LinkedIn", "Rerankers and retrieval evals for product search: what you build now.", "2 days ago", 3), // tells-ok: sample job titles
-                    Job("j2", "Staff Engineer, AI Agents", "Kestrel Labs", "Remote · India", "https://example.invalid/2", "Wellfound", "Agent tooling with full-stack ownership; they want someone who ships evals.", "4 days ago", 2, JobStatus.SAVED), // tells-ok: sample job titles
+                    Job("j2", "Staff Engineer, AI Agents", "Kestrel Labs", "Remote · India", "https://example.invalid/2", "Wellfound", "Contract, 50 to 80 USD an hour. Agent tooling; they want someone who ships evals.", "2 days ago", 2, JobStatus.APPLIED, interviewed = true), // tells-ok: sample job titles
                     Job("j3", "Senior Full-Stack Engineer, LLM Platform", "Tessellate", "Bengaluru", "https://example.invalid/3", "Naukri", "TypeScript and Python platform work across backend and frontend.", "1 week ago", 1), // tells-ok: sample job titles
                 ),
                 lastJobSearchAt = if (withWork) 5 else 0,
@@ -80,8 +82,8 @@ class ScreensTest {
         seed()
         shot("home", dark, Nav())
         shot("read", dark, Nav(Route.Read))
+        shot("set", dark, Nav(Route.SetIntro("s5")))
         shot("reader", dark, Nav(Route.Reader("s5")))
-        shot("read-done", dark, Nav(Route.Reader("s4")))
         shot("library", dark, Nav(Route.Library))
         shot("train", dark, Nav(Route.Train))
         shot("history", dark, Nav(Route.History))

@@ -3,6 +3,7 @@ package app.daypath.ai
 import app.daypath.Actions
 import app.daypath.data.Area
 import app.daypath.data.ChatMessage
+import app.daypath.data.JobStatus
 import app.daypath.data.Profile
 import app.daypath.data.Store
 import com.anthropic.core.JsonValue
@@ -126,6 +127,21 @@ class Assistant(
                     actions.addLog(text("tracker"), text("value"), text("note"))
                     ToolOutcome("Logged.")
                 }
+                ADD_JOBS -> {
+                    onStep("Adding the openings to your list")
+                    val added = planner.addJobs(input.toString())
+                    ToolOutcome("$added added to the New tab in Jobs. Any others were already in the list or had no link.")
+                }
+                UPDATE_JOB -> {
+                    val wanted = text("match").lowercase()
+                    val job = store.state.value.jobs.firstOrNull { it.status != JobStatus.HIDDEN && "${it.title} ${it.company}".lowercase().contains(wanted) }
+                        ?: return ToolOutcome("No opening in the list matches that.", true)
+                    val status = when (text("status")) { "new" -> JobStatus.NEW; "saved" -> JobStatus.SAVED; "applied" -> JobStatus.APPLIED; "deleted" -> JobStatus.HIDDEN; else -> job.status }
+                    val interviewed = when (text("interview")) { "given" -> true; "not_given" -> false; else -> job.interviewed }
+                    actions.setJobStatus(job.id, status)
+                    actions.setInterviewed(job.id, interviewed)
+                    ToolOutcome("Updated ${job.title} at ${job.company}.")
+                }
                 HAND_OVER -> ToolOutcome("Only the main chat hands over.", true)
                 else -> ToolOutcome("Unknown tool.", true)
             }
@@ -140,6 +156,8 @@ class Assistant(
         const val PLAN_WORKOUT = "plan_workout"
         const val SEARCH_JOBS = "search_jobs"
         const val HAND_OVER = "hand_over"
+        const val ADD_JOBS = "add_jobs"
+        const val UPDATE_JOB = "update_job"
         const val ADD_TODO = "add_todo"
         const val COMPLETE_TODO = "complete_todo"
         const val REMEMBER_PLACE = "remember_place"
@@ -198,7 +216,10 @@ class Assistant(
             Area.MAIN -> listOf(tool(HAND_OVER, "Move their latest message to the Read, Train or Jobs thread, where it is answered and the work is done. Ends your turn.", Schemas.handOver))
             Area.READ -> listOf(tool(WRITE_READING_SET, "Write one more set of reading cards on what they ask for and add it to their shelf. With replace_unfinished true, the unread and unsaved sets are cleared and a fresh shelf of ten is written instead.", Schemas.planRequest))
             Area.TRAIN -> listOf(tool(PLAN_WORKOUT, "Plan the next gym session. An unfinished session is kept unless replace_unfinished is true.", Schemas.planRequest))
-            Area.JOBS -> listOf(tool(SEARCH_JOBS, "Search the web for job openings that match the saved roles and add new ones to the list. Takes a few minutes.", Schemas.nothing))
+            Area.JOBS -> listOf(
+                tool(ADD_JOBS, "Add openings to their job list yourself: ones you found with web_search in this chat, or ones they pasted or described. Each needs its direct link.", Schemas.jobList),
+                tool(UPDATE_JOB, "Change one opening in their list: mark it saved, applied or deleted, or mark its interview as given.", Schemas.updateJob),
+            ) + listOf(tool(SEARCH_JOBS, "Search the web for job openings that match the saved roles and add new ones to the list. Takes a few minutes.", Schemas.nothing))
         }
     }
 }

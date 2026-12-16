@@ -59,6 +59,7 @@ class RequestShapeTest {
         assertEquals("write_reading_set", names(app.daypath.data.Area.READ).last())
         assertEquals("plan_workout", names(app.daypath.data.Area.TRAIN).last())
         assertEquals("search_jobs", names(app.daypath.data.Area.JOBS).last())
+        assertTrue(names(app.daypath.data.Area.JOBS).containsAll(listOf("add_jobs", "update_job")))
         val params = MessageCreateParams.builder().model("claude-opus-5-5").maxTokens(100L).addUserMessage("x")
             .apply { app.daypath.ai.Assistant.tools(app.daypath.data.Area.MAIN).forEach { addTool(it) } }.build()
         val handOver = body(params)["tools"].last()

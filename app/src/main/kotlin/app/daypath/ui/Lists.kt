@@ -73,7 +73,7 @@ fun TodosScreen(v: View) {
             }
         }
         if (v.s.todos.isEmpty()) {
-            Empty(Area.MAIN, Icons.check, "Nothing to do yet", "Type below, or tap the microphone and say it. In any chat you can also say \"add milk to shopping\" and it lands here.", Modifier.weight(1f))
+            Empty(Area.MAIN, Icons.todo, "Nothing to do yet", "Type below, or tap the microphone and say it. In any chat you can also say \"add milk to shopping\" and it lands here.", Modifier.weight(1f))
         } else {
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                 open.groupBy { it.list }.forEach { (name, items) ->

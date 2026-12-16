@@ -58,6 +58,7 @@ object Icons {
     val alert = icon("alert", listOf(circle(12f, 12f, 8.5f), "M12 7.8v5"), listOf(circle(12f, 16.2f, 0.9f)))
     val location = icon("location", listOf("M12 20.5s-6.5-5.8-6.5-10.7a6.5 6.5 0 0 1 13 0c0 4.9-6.5 10.7-6.5 10.7z", circle(12f, 9.8f, 2.3f)))
     val copy = icon("copy", listOf(rect(8.5f, 8.5f, 11.5f, 11.5f, 1.5f), "M15.5 8.5V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9.5a1 1 0 0 0 1 1h3.5"))
+    val todo = icon("todo", listOf("M9.5 7h10M9.5 12h10M9.5 17h10"), listOf(circle(5f, 7f, 1.4f), circle(5f, 12f, 1.4f), circle(5f, 17f, 1.4f)))
     val mic = icon("mic", listOf("M12 4a3 3 0 0 1 3 3v4a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3z", "M6 11a6 6 0 0 0 12 0M12 17v3.5"))
     val trash = icon("trash", listOf("M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"))
     val paste = icon("paste", listOf(rect(5f, 5f, 14f, 16f, 1.5f), "M9 5V3.5h6V5M9 11h6M9 15h4"))

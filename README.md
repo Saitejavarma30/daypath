@@ -13,8 +13,8 @@ did last time, and answers anything else you ask.
 | To do | Named lists of things to do, filled by typing, tapping or speaking |
 | Tracker | Where you put things ("keys are in the top drawer") and day-to-day logs such as water or weight |
 
-Every message box has a microphone. What you say is sent as a message, so "add milk to
-shopping" or "where are my keys?" works from any chat. It uses the phone's own speech
+Every message box has a microphone. What you say is written into the box for you to check and
+send, so "add milk to shopping" or "where are my keys?" works from any chat. It uses the phone's own speech
 recognition.
 
 A home screen widget shows what is next in reading, training and jobs.

@@ -1,6 +1,10 @@
 package app.daypath.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +34,13 @@ fun HomeScreen(v: View) {
             Icon(Icons.mark(colors.ink, colors.train.main), null, Modifier.size(24.dp), Color.Unspecified)
             Gap(8.dp)
             T("Daypath", Type.title, modifier = Modifier.weight(1f))
+            val open = v.s.todos.count { !it.done }
+            Box {
+                IconBtn(Icons.todo, if (open == 0) "To do" else "To do, $open open") { v.nav.go(Route.Todos) }
+                // A dot says there is something open, without a number to read.
+                if (open > 0) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 8.dp).size(8.dp).clip(CircleShape).background(colors.train.main))
+            }
+            IconBtn(Icons.location, "Tracker") { v.nav.go(Route.Tracker) }
             IconBtn(Icons.settings, "Settings") { v.nav.go(Route.Settings) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
@@ -40,15 +51,6 @@ fun HomeScreen(v: View) {
             Gap(12.dp)
             JobsBlock(v)
             Gap(8.dp)
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-            val open = v.s.todos.count { !it.done }
-            Outlined(if (open == 0) "To do" else "To do · $open", { v.nav.go(Route.Todos) }, Modifier.weight(1f), icon = Icons.check, height = 44.dp)
-            Outlined("Tracker", { v.nav.go(Route.Tracker) }, Modifier.weight(1f), icon = Icons.location, height = 44.dp)
-        }
-        AskBar("Ask or tell Daypath...") { text ->
-            v.nav.go(Route.Thread(Area.MAIN))
-            v.act.ask(Area.MAIN, text)
         }
     }
 }

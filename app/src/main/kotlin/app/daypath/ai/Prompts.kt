@@ -330,6 +330,12 @@ object Schemas {
         "note" to str("Anything extra they said, or an empty string"),
     )
 
+    val updateJob = obj(
+        "match" to str("Words from the title or company of the opening in their list"),
+        "status" to mapOf("type" to "string", "enum" to listOf("unchanged", "new", "saved", "applied", "deleted")),
+        "interview" to mapOf("type" to "string", "enum" to listOf("unchanged", "given", "not_given")),
+    )
+
     val nothing = obj()
 
     val handOver = obj(

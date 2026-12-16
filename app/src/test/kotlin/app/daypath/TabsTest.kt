@@ -49,6 +49,14 @@ class TabsTest {
     }
 
     @Test
+    fun theJobsChatCanAddOpeningsItself() {
+        val json = """{"jobs":[{"title":"AI engineer","company":"Acme","location":"Remote","url":"https://jobs.micro1.ai/post/1","source":"micro1","posted":"1 day ago","fit":"Contract"},{"title":"No link","company":"X","location":"","url":"","source":"","posted":"","fit":""}]}"""
+        assertEquals(1, app.planner.addJobs(json))
+        assertEquals(0, app.planner.addJobs(json))
+        assertEquals("Acme", app.store.state.value.jobs.single().company)
+    }
+
+    @Test
     fun switchingTabsNeverCrashes() {
         app.store.update { it.copy(keys = listOf(KeySlot("k", "Personal"))) }
         val nav = Nav()

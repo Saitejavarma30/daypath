@@ -307,12 +307,12 @@ fun rememberVoice(onHeard: (String) -> Unit): (() -> Unit)? {
     return { runCatching { launcher.launch(intent) } }
 }
 
-/** The message field with a microphone and a send button, used on Home, in every thread
- *  and on the list pages. What is spoken is sent straight away. */
+/** The message field with a microphone and a send button, used in every thread and on
+ *  the list pages. What is spoken is written into the field to check before sending. */
 @Composable
 fun AskBar(hint: String, modifier: Modifier = Modifier, onSend: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
-    val listen = rememberVoice { heard -> onSend(heard) }
+    val listen = rememberVoice { heard -> text = if (text.isBlank()) heard else text.trimEnd() + " " + heard }
     fun send() {
         val message = text.trim()
         if (message.isNotEmpty()) {

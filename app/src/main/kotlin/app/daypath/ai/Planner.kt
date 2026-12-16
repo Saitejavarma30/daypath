@@ -204,6 +204,13 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
             // The model answered in text instead of calling the tool; accept JSON if it is there.
             runCatching { json.decodeFromString<JobList>(jsonText(reply)).jobs }.getOrDefault(emptyList())
         }
+        return addJobs(drafts, searched = true)
+    }
+
+    /** Adds openings given as the record_jobs JSON, from the chat. Returns how many were new. */
+    fun addJobs(jobsJson: String): Int = addJobs(json.decodeFromString<JobList>(jobsJson).jobs, searched = false)
+
+    private fun addJobs(drafts: List<JobDraft>, searched: Boolean): Int {
         val now = System.currentTimeMillis()
         var added = 0
         store.update { st ->
@@ -213,7 +220,7 @@ class Planner(context: Context, private val store: Store, private val claude: Cl
                 .map { Job(jobId(it.url), it.title, it.company, it.location, it.url, it.source, it.fit, it.posted, now) }
                 .filter { known.add(it.id) }
             added = fresh.size
-            st.copy(jobs = trimJobs(dropOldJobs(fresh + st.jobs, now)), lastJobSearchAt = now)
+            st.copy(jobs = trimJobs(dropOldJobs(fresh + st.jobs, now)), lastJobSearchAt = if (searched) now else st.lastJobSearchAt)
         }
         return added
     }
